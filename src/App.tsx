@@ -62,21 +62,33 @@ export default function App() {
       supabase.from('sweep_runs').select('*').eq('user_id', uid).order('created_at', { ascending: false }).limit(12),
     ])
 
-    setProfile((profRes.data as UserProfile) || null)
-    setJobs((jobsRes.data as Job[]) || [])
-    setIntegration((intRes.data as UserIntegration) || null)
-    setAiUsage((usageRes.data as AiUsage) || { actions_count: 0, byok_actions_count: 0 })
-    setSweepRuns((runsRes.data as SweepRun[]) || [])
+    if (!profRes.error) {
+      setProfile((profRes.data as UserProfile) || null)
+    }
+    if (!jobsRes.error) {
+      setJobs((jobsRes.data as Job[]) || [])
+    }
+    if (!intRes.error) {
+      setIntegration((intRes.data as UserIntegration) || null)
+    }
+    if (!usageRes.error) {
+      setAiUsage((usageRes.data as AiUsage) || { actions_count: 0, byok_actions_count: 0 })
+    }
+    if (!runsRes.error) {
+      setSweepRuns((runsRes.data as SweepRun[]) || [])
+    }
     setProfileLoaded(true)
   }, [])
 
   useEffect(() => {
-    // Checar retorno de OAuth do Gmail na URL
     const params = new URLSearchParams(window.location.search)
     const gmailStatus = params.get('gmail')
     if (gmailStatus) {
       if (gmailStatus === 'connected') {
         showToast('Gmail conectado com sucesso!')
+        setActiveTab('integrations')
+      } else if (gmailStatus === 'missing_scope') {
+        showToast('Atenção: na tela do Google, marque a caixinha "Ver suas mensagens de e-mail" para o Radar Gmail funcionar!')
         setActiveTab('integrations')
       } else if (gmailStatus === 'cancelled') {
         showToast('Conexão com Gmail cancelada.')
@@ -86,18 +98,14 @@ export default function App() {
       window.history.replaceState({}, document.title, window.location.pathname)
     }
 
-    const { data: sub } = supabase.auth.onAuthStateChange(async (event, session) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       const nextUser = session?.user || null
       setUser(nextUser)
       setAuthReady(true)
 
       if (event === 'PASSWORD_RECOVERY') {
         setIsRecoveryMode(true)
-        return
-      }
-      if (nextUser) {
-        await loadAllUserData(nextUser.id)
-      } else {
+      } else if (!nextUser) {
         setProfile(null)
         setJobs([])
         setIntegration(null)
@@ -106,7 +114,13 @@ export default function App() {
     })
 
     return () => sub.subscription.unsubscribe()
-  }, [loadAllUserData, showToast])
+  }, [showToast])
+
+  useEffect(() => {
+    if (user?.id && !isRecoveryMode) {
+      void loadAllUserData(user.id)
+    }
+  }, [user?.id, isRecoveryMode, loadAllUserData])
 
   async function handleMoveStage(job: Job, targetStage: StageKey) {
     if (!user) return
