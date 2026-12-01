@@ -12,20 +12,38 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY)
 export async function callEdgeFunction<T = Record<string, unknown>>(
   name: string,
   body: Record<string, unknown>,
+  timeoutMs = 40_000,
 ): Promise<T> {
-  const { data: sessionData } = await supabase.auth.getSession()
+  const sessionPromise = supabase.auth.getSession()
+  const sessionTimeout = new Promise<never>((_, reject) =>
+    setTimeout(() => reject(new Error('Sessão demorou para responder. Recarregue a página (Ctrl + F5) e tente novamente.')), 8_000),
+  )
+  const { data: sessionData } = await Promise.race([sessionPromise, sessionTimeout])
   const token = sessionData.session?.access_token
   if (!token) throw new Error('Sessão expirada. Faça login novamente.')
 
-  const res = await fetch(`${SUPABASE_URL}/functions/v1/${name}`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      apikey: SUPABASE_PUBLISHABLE_KEY,
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify(body),
-  })
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  let res: Response
+  try {
+    res = await fetch(`${SUPABASE_URL}/functions/v1/${name}`, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: SUPABASE_PUBLISHABLE_KEY,
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(body),
+    })
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error(`Tempo limite excedido (${Math.round(timeoutMs / 1000)}s) ao aguardar resposta da IA. Tente novamente.`)
+    }
+    throw err
+  } finally {
+    clearTimeout(timer)
+  }
 
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
