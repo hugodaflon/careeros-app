@@ -22,6 +22,7 @@ type ActiveTab = 'kanban' | 'integrations' | 'profile'
 export default function App() {
   const [user, setUser] = useState<User | null>(null)
   const [authReady, setAuthReady] = useState(false)
+  const [profileLoaded, setProfileLoaded] = useState(false)
   const [isRecoveryMode, setIsRecoveryMode] = useState(() =>
     window.location.hash.includes('type=recovery'),
   )
@@ -66,9 +67,11 @@ export default function App() {
     setIntegration((intRes.data as UserIntegration) || null)
     setAiUsage((usageRes.data as AiUsage) || { actions_count: 0, byok_actions_count: 0 })
     setSweepRuns((runsRes.data as SweepRun[]) || [])
+    setProfileLoaded(true)
   }, [])
 
   useEffect(() => {
+    // Checar retorno de OAuth do Gmail na URL
     const params = new URLSearchParams(window.location.search)
     const gmailStatus = params.get('gmail')
     if (gmailStatus) {
@@ -98,6 +101,7 @@ export default function App() {
         setProfile(null)
         setJobs([])
         setIntegration(null)
+        setProfileLoaded(false)
       }
     })
 
@@ -168,9 +172,15 @@ export default function App() {
 
   async function handleLogout() {
     await supabase.auth.signOut()
+    setActiveTab('kanban')
+    setIsRecoveryMode(false)
+    setUser(null)
+    setProfile(null)
+    setProfileLoaded(false)
+    setJobs([])
   }
 
-  if (!authReady) {
+  if (!authReady || (user && !isRecoveryMode && !profileLoaded)) {
     return (
       <div className="min-h-screen flex items-center justify-center text-sm text-slate-400">
         Carregando CareerOS...
@@ -200,27 +210,9 @@ export default function App() {
         isEditMode={false}
         onSaved={(saved) => {
           setProfile(saved)
+          setActiveTab('kanban')
           showToast('Onboarding concluído! Bem-vindo ao CareerOS.')
         }}
-        onLogout={handleLogout}
-        onToast={showToast}
-      />
-    )
-  }
-
-  if (activeTab === 'profile') {
-    return (
-      <OnboardingView
-        userId={user.id}
-        userEmail={user.email || ''}
-        profile={profile}
-        isEditMode={true}
-        onSaved={(saved) => {
-          setProfile(saved)
-          setActiveTab('kanban')
-          showToast('Perfil atualizado com sucesso!')
-        }}
-        onBack={() => setActiveTab('kanban')}
         onLogout={handleLogout}
         onToast={showToast}
       />
@@ -236,14 +228,19 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col">
+      {/* Topbar */}
       <header className="sticky top-0 z-30 backdrop-blur-md bg-[#0b0f17]/85 border-b border-slate-800 px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-4">
-          <div className="flex items-center gap-2.5 font-bold text-base text-white">
+          <button
+            type="button"
+            onClick={() => setActiveTab('kanban')}
+            className="flex items-center gap-2.5 font-bold text-base text-white cursor-pointer"
+          >
             <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-cyan-500 flex items-center justify-center text-sm font-extrabold text-white">
               C
             </div>
             <span>CareerOS</span>
-          </div>
+          </button>
 
           <nav className="flex items-center gap-1 bg-[#121826] border border-slate-800 p-1 rounded-xl">
             <button
@@ -274,19 +271,23 @@ export default function App() {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => setActiveTab('profile')}
-            className="inline-flex items-center gap-1.5 bg-[#121826] hover:bg-slate-800 border border-slate-800 text-slate-200 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
+            onClick={() => setActiveTab(activeTab === 'profile' ? 'kanban' : 'profile')}
+            className={`inline-flex items-center gap-1.5 border px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition ${
+              activeTab === 'profile'
+                ? 'bg-indigo-600 border-indigo-500 text-white'
+                : 'bg-[#121826] hover:bg-slate-800 border-slate-800 text-slate-200'
+            }`}
           >
-            <UserIcon className="w-3.5 h-3.5 text-indigo-300" />
+            <UserIcon className={`w-3.5 h-3.5 ${activeTab === 'profile' ? 'text-white' : 'text-indigo-300'}`} />
             {profile.nome_completo?.split(' ')[0] || 'Meu Perfil'}
           </button>
           <button
             type="button"
             onClick={handleLogout}
-            className="inline-flex items-center gap-1.5 bg-[#121826] hover:bg-slate-800 border border-slate-800 text-slate-400 hover:text-white px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
-            title="Sair"
+            className="inline-flex items-center gap-1.5 bg-[#121826] hover:bg-rose-500/20 border border-slate-800 hover:border-rose-500/40 text-slate-300 hover:text-rose-200 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
+            title="Sair da conta"
           >
-            <LogOut className="w-3.5 h-3.5" />
+            <LogOut className="w-3.5 h-3.5" /> Sair
           </button>
         </div>
       </header>
@@ -306,12 +307,27 @@ export default function App() {
             onRunSweep={handleRunSweep}
             onRefresh={() => loadAllUserData(user.id)}
           />
-        ) : (
+        ) : activeTab === 'integrations' ? (
           <IntegrationsView
             integration={integration}
             aiUsage={aiUsage}
             sweepRuns={sweepRuns}
             onRefreshAll={() => loadAllUserData(user.id)}
+            onToast={showToast}
+          />
+        ) : (
+          <OnboardingView
+            userId={user.id}
+            userEmail={user.email || ''}
+            profile={profile}
+            isEditMode={true}
+            onSaved={(saved) => {
+              setProfile(saved)
+              setActiveTab('kanban')
+              showToast('Perfil atualizado com sucesso!')
+            }}
+            onBack={() => setActiveTab('kanban')}
+            onLogout={handleLogout}
             onToast={showToast}
           />
         )}

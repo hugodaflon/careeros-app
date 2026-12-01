@@ -174,8 +174,8 @@ export function OnboardingView({
   ]
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 sm:p-6">
-      <div className="w-full max-w-3xl bg-[#121826] border border-slate-800 rounded-2xl p-6 sm:p-8 shadow-2xl">
+    <div className={`${isEditMode ? 'py-6' : 'min-h-screen flex items-center justify-center'} px-4 sm:px-6`}>
+      <div className="w-full max-w-3xl mx-auto bg-[#121826] border border-slate-800 rounded-2xl p-6 sm:p-8 shadow-2xl">
         <div className="flex flex-wrap items-start justify-between gap-3 mb-5">
           <div>
             <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-indigo-300 bg-indigo-500/15 px-3 py-1 rounded-full mb-2">
@@ -228,6 +228,7 @@ export function OnboardingView({
           </div>
         </div>
 
+        {/* Stepper */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-6">
           {stepsMeta.map((s) => {
             const active = s.n === step
@@ -599,29 +600,38 @@ export function OnboardingView({
               <span />
             )}
 
-            {step < 4 ? (
-              <button
-                type="button"
-                onClick={() => {
-                  if (validateStep(step)) setStep(step + 1)
-                }}
-                className="bg-indigo-600 hover:bg-indigo-500 text-white px-5 py-2 rounded-lg text-sm font-semibold cursor-pointer"
-              >
-                Próximo →
-              </button>
-            ) : (
-              <button
-                type="submit"
-                disabled={saving}
-                className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white px-5 py-2 rounded-lg text-sm font-semibold cursor-pointer"
-              >
-                {saving
-                  ? 'Salvando...'
-                  : isEditMode
-                    ? 'Salvar alterações'
-                    : 'Concluir Onboarding e entrar'}
-              </button>
-            )}
+            <div className="flex items-center gap-2">
+              {isEditMode && (
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer"
+                >
+                  {saving ? 'Salvando...' : 'Salvar alterações'}
+                </button>
+              )}
+              {step < 4 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (validateStep(step)) setStep(step + 1)
+                  }}
+                  className="bg-indigo-600 hover:bg-indigo-500 text-white px-5 py-2 rounded-lg text-sm font-semibold cursor-pointer"
+                >
+                  Próximo →
+                </button>
+              ) : (
+                !isEditMode && (
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white px-5 py-2 rounded-lg text-sm font-semibold cursor-pointer"
+                  >
+                    {saving ? 'Salvando...' : 'Concluir Onboarding e entrar'}
+                  </button>
+                )
+              )}
+            </div>
           </div>
         </form>
       </div>
