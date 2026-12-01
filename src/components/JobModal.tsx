@@ -71,6 +71,7 @@ export function JobModal({
   const [aiBusy, setAiBusy] = useState<string | null>(null)
   const [fitAnalysis, setFitAnalysis] = useState<FitAnalysis | null>(job?.fit_analysis || null)
   const [aiError, setAiError] = useState<string | null>(null)
+  const [lastAiAction, setLastAiAction] = useState<'fit' | 'outreach' | null>(null)
 
   const networkingAllowed = NETWORKING_ALLOWED_STAGES.has(etapa)
 
@@ -111,6 +112,7 @@ export function JobModal({
       return
     }
     setAiBusy('outreach')
+    setLastAiAction('outreach')
     setAiError(null)
     try {
       const res = await callEdgeFunction<{
@@ -156,6 +158,7 @@ export function JobModal({
       return
     }
     setAiBusy('fit')
+    setLastAiAction('fit')
     setAiError(null)
     try {
       const res = await callEdgeFunction<{ analysis: FitAnalysis; job?: Job | null }>('ai-assistant', {
@@ -300,8 +303,18 @@ export function JobModal({
 
         <form id="jobModalForm" onSubmit={handleSubmit} className="p-5 overflow-y-auto space-y-4">
           {aiError && (
-            <div className="text-xs px-3.5 py-2.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-200">
-              {aiError}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs px-3.5 py-2.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-200">
+              <span>{aiError}</span>
+              {lastAiAction && (
+                <button
+                  type="button"
+                  disabled={aiBusy !== null}
+                  onClick={() => (lastAiAction === 'fit' ? handleAnalyzeFit() : handleGenerateOutreach())}
+                  className="shrink-0 bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/40 text-rose-100 px-2.5 py-1 rounded text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  Tentar novamente
+                </button>
+              )}
             </div>
           )}
 

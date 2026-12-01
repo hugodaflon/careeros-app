@@ -12,7 +12,7 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY)
 export async function callEdgeFunction<T = Record<string, unknown>>(
   name: string,
   body: Record<string, unknown>,
-  timeoutMs = 40_000,
+  timeoutMs = 50_000,
 ): Promise<T> {
   const sessionPromise = supabase.auth.getSession()
   const sessionTimeout = new Promise<never>((_, reject) =>
