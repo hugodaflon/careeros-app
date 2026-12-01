@@ -51,6 +51,9 @@ export interface UserProfile {
   nome_completo: string | null
   localizacao: string | null
   cep: string | null
+  telefone?: string | null
+  linkedin_url?: string | null
+  portfolio_url?: string | null
   formacao_academica: string | null
   experiencia_resumida: string | null
   idiomas: string | null
@@ -71,6 +74,54 @@ export interface UserProfile {
   bloquear_banco_talentos: boolean
   travas_extras: string | null
   onboarding_completo: boolean
+}
+
+export type ResumeLanguage = 'pt-BR' | 'en'
+
+export interface AtsExperienceItem {
+  role: string
+  company: string
+  period: string
+  location?: string
+  bullets: string[]
+}
+
+export interface AtsEducationItem {
+  degree: string
+  institution: string
+  period?: string
+  details?: string
+}
+
+export interface AtsResumeContent {
+  full_name: string
+  headline: string
+  contact: {
+    email: string
+    phone: string
+    location: string
+    linkedin: string
+    portfolio: string
+  }
+  summary: string
+  skills: string[]
+  experiences: AtsExperienceItem[]
+  education: AtsEducationItem[]
+  languages: string[]
+  ats_notes: string[]
+}
+
+export interface AtsResumeRecord {
+  id: string
+  user_id: string
+  eixo: string
+  idioma: ResumeLanguage
+  conteudo: AtsResumeContent
+  palavras_chave_extras: string | null
+  model: string | null
+  generated_at: string
+  created_at: string
+  updated_at: string
 }
 
 export interface UserIntegration {
@@ -188,6 +239,77 @@ export function normalizePersonas(personas: Persona[] | null | undefined): Perso
   })
 }
 
+export function stripPersonaHeader(text: string, type: 'invite' | 'followup'): string {
+  const pattern =
+    type === 'invite'
+      ? /^\[Convite[^\]]*\]\s*/i
+      : /^\[Follow-up[^\]]*\]\s*/i
+  return text.trim().replace(pattern, '').trim()
+}
+
+export function parsePersonaNotes(notes: string | null | undefined): {
+  invite: string
+  followup: string
+} {
+  const raw = (notes || '').replace(/\r\n/g, '\n').trim()
+  if (!raw) return { invite: '', followup: '' }
+
+  const inviteHeaderRe = /\[Convite[^\]]*\]/i
+  const followupHeaderRe = /\[Follow-up[^\]]*\]/i
+
+  const inviteMatch = inviteHeaderRe.exec(raw)
+  const followupMatch = followupHeaderRe.exec(raw)
+
+  if (inviteMatch && followupMatch) {
+    if (inviteMatch.index < followupMatch.index) {
+      const invite = raw
+        .slice(inviteMatch.index + inviteMatch[0].length, followupMatch.index)
+        .trim()
+      const followup = raw
+        .slice(followupMatch.index + followupMatch[0].length)
+        .trim()
+      return { invite, followup }
+    }
+    const followup = raw
+      .slice(followupMatch.index + followupMatch[0].length, inviteMatch.index)
+      .trim()
+    const invite = raw
+      .slice(inviteMatch.index + inviteMatch[0].length)
+      .trim()
+    return { invite, followup }
+  }
+
+  if (followupMatch) {
+    const before = raw.slice(0, followupMatch.index).trim()
+    const after = raw.slice(followupMatch.index + followupMatch[0].length).trim()
+    return { invite: before, followup: after }
+  }
+
+  if (inviteMatch) {
+    const after = raw.slice(inviteMatch.index + inviteMatch[0].length).trim()
+    return { invite: after, followup: '' }
+  }
+
+  // Texto legado sem cabeçalhos
+  return raw.length <= 280 ? { invite: raw, followup: '' } : { invite: '', followup: raw }
+}
+
+export function serializePersonaNotes(invite: string, followup: string): string {
+  const cleanInvite = stripPersonaHeader(invite, 'invite')
+  const cleanFollowup = stripPersonaHeader(followup, 'followup')
+
+  if (cleanInvite && cleanFollowup) {
+    return `[Convite <=280 chars]\n${cleanInvite}\n\n[Follow-up pós-conexão]\n${cleanFollowup}`
+  }
+  if (cleanInvite) {
+    return `[Convite <=280 chars]\n${cleanInvite}`
+  }
+  if (cleanFollowup) {
+    return `[Follow-up pós-conexão]\n${cleanFollowup}`
+  }
+  return ''
+}
+
 export function formatCompactSalary(job: Job): { text: string; tone: 'ok' | 'warn' | 'ni' } {
   if (job.glassdoor_salario_status === 'nao_informado' && !job.glassdoor_salario_faixa && !job.glassdoor_salario_medio) {
     return { text: 'GD: N/I', tone: 'ni' }
@@ -228,7 +350,10 @@ export function buildCurriculoMarkdown(profile: UserProfile | null, email?: stri
     `## 1. Dados Pessoais`,
     `- **Nome completo:** ${profile?.nome_completo || 'Não informado'}`,
     `- **E-mail:** ${email || 'Não informado'}`,
+    profile?.telefone ? `- **Telefone:** ${profile.telefone}` : '',
     `- **Localização:** ${profile?.localizacao || 'Não informada'}${profile?.cep ? ` | CEP: ${profile.cep}` : ''}`,
+    profile?.linkedin_url ? `- **LinkedIn:** ${profile.linkedin_url}` : '',
+    profile?.portfolio_url ? `- **Portfólio / Site:** ${profile.portfolio_url}` : '',
     `- **Idiomas:** ${profile?.idiomas || 'Não informados'}`,
     ``,
     `## 2. Formação Acadêmica`,

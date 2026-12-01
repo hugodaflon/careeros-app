@@ -145,6 +145,7 @@ export function IntegrationsView({
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        {/* AI BYOK + FREEMIUM CARD */}
         <section className="bg-[#121826] border border-slate-800 rounded-2xl p-5 flex flex-col justify-between gap-4">
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -154,7 +155,7 @@ export function IntegrationsView({
                 </div>
                 <div>
                   <h2 className="text-sm font-bold text-white">Motor de IA (Gemini)</h2>
-                  <p className="text-xs text-slate-400">Análise de fit + convites & follow-ups LinkedIn</p>
+                  <p className="text-xs text-slate-400">Currículos ATS + análise de fit + convites LinkedIn</p>
                 </div>
               </div>
               {hasCustomKey ? (
@@ -242,6 +243,7 @@ export function IntegrationsView({
           )}
         </section>
 
+        {/* GMAIL OAUTH CARD */}
         <section className="bg-[#121826] border border-slate-800 rounded-2xl p-5 flex flex-col justify-between gap-4">
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -320,6 +322,7 @@ export function IntegrationsView({
         </section>
       </div>
 
+      {/* CLOUD JOB SWEEP + HISTORY */}
       <section className="bg-[#121826] border border-slate-800 rounded-2xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">

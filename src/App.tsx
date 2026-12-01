@@ -4,6 +4,7 @@ import { callEdgeFunction, supabase } from './lib/supabase'
 import {
   formatNowSP,
   type AiUsage,
+  type AtsResumeRecord,
   type Job,
   type StageKey,
   type SweepRun,
@@ -13,11 +14,12 @@ import {
 import { AuthView } from './components/AuthView'
 import { OnboardingView } from './components/OnboardingView'
 import { KanbanBoard } from './components/KanbanBoard'
+import { ResumesView } from './components/ResumesView'
 import { IntegrationsView } from './components/IntegrationsView'
 import { JobModal } from './components/JobModal'
-import { KanbanSquare, LogOut, Plug, User as UserIcon } from 'lucide-react'
+import { FileText, KanbanSquare, LogOut, Plug, User as UserIcon } from 'lucide-react'
 
-type ActiveTab = 'kanban' | 'integrations' | 'profile'
+type ActiveTab = 'kanban' | 'resumes' | 'integrations' | 'profile'
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null)
@@ -29,6 +31,7 @@ export default function App() {
 
   const [profile, setProfile] = useState<UserProfile | null>(null)
   const [jobs, setJobs] = useState<Job[]>([])
+  const [resumes, setResumes] = useState<AtsResumeRecord[]>([])
   const [integration, setIntegration] = useState<UserIntegration | null>(null)
   const [aiUsage, setAiUsage] = useState<AiUsage>({ actions_count: 0, byok_actions_count: 0 })
   const [sweepRuns, setSweepRuns] = useState<SweepRun[]>([])
@@ -54,9 +57,10 @@ export default function App() {
       day: '2-digit',
     }).format(new Date())
 
-    const [profRes, jobsRes, intRes, usageRes, runsRes] = await Promise.all([
+    const [profRes, jobsRes, resumesRes, intRes, usageRes, runsRes] = await Promise.all([
       supabase.from('perfis').select('*').eq('user_id', uid).maybeSingle(),
       supabase.from('vagas').select('*').eq('user_id', uid).order('updated_at', { ascending: false }),
+      supabase.from('curriculos_ats').select('*').eq('user_id', uid).order('updated_at', { ascending: false }),
       supabase.from('user_integrations').select('*').eq('user_id', uid).maybeSingle(),
       supabase.from('ai_usage').select('actions_count, byok_actions_count').eq('user_id', uid).eq('usage_date', todaySP).maybeSingle(),
       supabase.from('sweep_runs').select('*').eq('user_id', uid).order('created_at', { ascending: false }).limit(12),
@@ -67,6 +71,9 @@ export default function App() {
     }
     if (!jobsRes.error) {
       setJobs((jobsRes.data as Job[]) || [])
+    }
+    if (!resumesRes.error) {
+      setResumes((resumesRes.data as AtsResumeRecord[]) || [])
     }
     if (!intRes.error) {
       setIntegration((intRes.data as UserIntegration) || null)
@@ -108,6 +115,7 @@ export default function App() {
       } else if (!nextUser) {
         setProfile(null)
         setJobs([])
+        setResumes([])
         setIntegration(null)
         setProfileLoaded(false)
       }
@@ -192,6 +200,7 @@ export default function App() {
     setProfile(null)
     setProfileLoaded(false)
     setJobs([])
+    setResumes([])
   }
 
   if (!authReady || (user && !isRecoveryMode && !profileLoaded)) {
@@ -270,6 +279,17 @@ export default function App() {
             </button>
             <button
               type="button"
+              onClick={() => setActiveTab('resumes')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                activeTab === 'resumes'
+                  ? 'bg-indigo-600 text-white'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5" /> Currículos ATS
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveTab('integrations')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                 activeTab === 'integrations'
@@ -320,6 +340,27 @@ export default function App() {
             onInlineNextStep={handleInlineNextStep}
             onRunSweep={handleRunSweep}
             onRefresh={() => loadAllUserData(user.id)}
+          />
+        ) : activeTab === 'resumes' ? (
+          <ResumesView
+            userId={user.id}
+            userEmail={user.email || ''}
+            profile={profile}
+            resumes={resumes}
+            onResumeSaved={(saved) => {
+              setResumes((prev) => {
+                const exists = prev.some((r) => r.id === saved.id)
+                return exists
+                  ? prev.map((r) => (r.id === saved.id ? saved : r))
+                  : [saved, ...prev]
+              })
+            }}
+            onResumeDeleted={(id) => {
+              setResumes((prev) => prev.filter((r) => r.id !== id))
+            }}
+            onGoToProfile={() => setActiveTab('profile')}
+            onRefreshUsage={() => loadAllUserData(user.id)}
+            onToast={showToast}
           />
         ) : activeTab === 'integrations' ? (
           <IntegrationsView

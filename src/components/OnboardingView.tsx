@@ -37,6 +37,9 @@ export function OnboardingView({
   const [nome, setNome] = useState(profile?.nome_completo || '')
   const [localizacao, setLocalizacao] = useState(profile?.localizacao || '')
   const [cep, setCep] = useState(profile?.cep || '')
+  const [telefone, setTelefone] = useState(profile?.telefone || '')
+  const [linkedinUrl, setLinkedinUrl] = useState(profile?.linkedin_url || '')
+  const [portfolioUrl, setPortfolioUrl] = useState(profile?.portfolio_url || '')
   const [formacao, setFormacao] = useState(profile?.formacao_academica || '')
   const [idiomas, setIdiomas] = useState(profile?.idiomas || '')
 
@@ -106,6 +109,9 @@ export function OnboardingView({
         nome_completo: nome.trim(),
         localizacao: localizacao.trim() || null,
         cep: cep.trim() || null,
+        telefone: telefone.trim() || null,
+        linkedin_url: linkedinUrl.trim() || null,
+        portfolio_url: portfolioUrl.trim() || null,
         formacao_academica: formacao.trim() || null,
         experiencia_resumida: experiencia.trim() || null,
         idiomas: idiomas.trim() || null,
@@ -306,6 +312,46 @@ export function OnboardingView({
                     placeholder="Ex.: 20540-370"
                     className="w-full bg-[#0b0f17] border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
                   />
+                </div>
+              </div>
+              <div className="bg-[#0b0f17]/70 border border-slate-800 rounded-xl p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-indigo-300">
+                    Contatos para Currículo ATS (Opcional)
+                  </span>
+                  <span className="text-[11px] text-slate-500">Usados no cabeçalho do PDF/DOCX</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-400 mb-1">Telefone / WhatsApp</label>
+                    <input
+                      type="tel"
+                      value={telefone}
+                      onChange={(e) => setTelefone(e.target.value)}
+                      placeholder="Ex.: +55 (21) 99999-9999"
+                      className="w-full bg-[#121826] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-400 mb-1">LinkedIn</label>
+                    <input
+                      type="text"
+                      value={linkedinUrl}
+                      onChange={(e) => setLinkedinUrl(e.target.value)}
+                      placeholder="linkedin.com/in/seu-perfil"
+                      className="w-full bg-[#121826] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-400 mb-1">Portfólio / Site / GitHub</label>
+                    <input
+                      type="text"
+                      value={portfolioUrl}
+                      onChange={(e) => setPortfolioUrl(e.target.value)}
+                      placeholder="seuportfolio.com"
+                      className="w-full bg-[#121826] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
+                    />
+                  </div>
                 </div>
               </div>
               <div>
