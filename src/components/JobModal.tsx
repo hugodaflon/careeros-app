@@ -10,6 +10,7 @@ import {
   formatBRL,
   formatNowSP,
   normalizePersonas,
+  type FitAnalysis,
   type Job,
   type Persona,
   type StageKey,
@@ -25,15 +26,8 @@ interface Props {
   allModels: string[]
   onClose: () => void
   onSaved: (job: Job, isNew: boolean) => void
+  onJobPatched?: (job: Job) => void
   onToast: (msg: string) => void
-}
-
-interface FitAnalysis {
-  score: number
-  resumo: string
-  pontos_fortes: string[]
-  pontos_atencao: string[]
-  proxima_acao_sugerida: string
 }
 
 export function JobModal({
@@ -44,6 +38,7 @@ export function JobModal({
   allModels,
   onClose,
   onSaved,
+  onJobPatched,
   onToast,
 }: Props) {
   const defaultEixo = profile?.eixos_alvo?.[0] || allEixos[0] || 'Geral'
@@ -74,7 +69,7 @@ export function JobModal({
   const [personas, setPersonas] = useState<Persona[]>(() => normalizePersonas(job?.personas || DEFAULT_PERSONAS))
   const [saving, setSaving] = useState(false)
   const [aiBusy, setAiBusy] = useState<string | null>(null)
-  const [fitAnalysis, setFitAnalysis] = useState<FitAnalysis | null>(null)
+  const [fitAnalysis, setFitAnalysis] = useState<FitAnalysis | null>(job?.fit_analysis || null)
   const [aiError, setAiError] = useState<string | null>(null)
 
   const networkingAllowed = NETWORKING_ALLOWED_STAGES.has(etapa)
@@ -121,6 +116,7 @@ export function JobModal({
       const res = await callEdgeFunction<{
         mode: string
         personas: { role: string; invite: string; followup: string }[]
+        job?: Job | null
       }>('ai-assistant', {
         action: 'generate_linkedin_outreach',
         job_id: job.id,
@@ -138,6 +134,9 @@ export function JobModal({
             }
           }),
         )
+        if (res.job) {
+          onJobPatched?.(res.job)
+        }
         onToast(
           res.mode === 'template'
             ? 'Mensagens geradas via template inteligente! (Adicione sua chave Gemini em Integrações para personalização com IA)'
@@ -159,11 +158,17 @@ export function JobModal({
     setAiBusy('fit')
     setAiError(null)
     try {
-      const res = await callEdgeFunction<{ analysis: FitAnalysis }>('ai-assistant', {
+      const res = await callEdgeFunction<{ analysis: FitAnalysis; job?: Job | null }>('ai-assistant', {
         action: 'analyze_job_fit',
         job_id: job.id,
       })
       setFitAnalysis(res.analysis)
+      if (res.job) {
+        onJobPatched?.(res.job)
+      } else {
+        onJobPatched?.({ ...job, fit_analysis: res.analysis, verificada_em: formatNowSP() })
+      }
+      onToast('Análise de Fit salva definitivamente no card!')
     } catch (err) {
       setAiError(err instanceof Error ? err.message : 'Erro ao analisar fit.')
     } finally {
@@ -196,6 +201,7 @@ export function JobModal({
         glassdoor_salario_medio: gdSalMedio !== '' ? Number(gdSalMedio) : null,
         glassdoor_salario_fonte: gdSalFonte.trim() || null,
         personas,
+        fit_analysis: fitAnalysis,
         notas: notas.trim() || null,
         updated_at: new Date().toISOString(),
         verificada_em: formatNowSP(),
@@ -279,7 +285,7 @@ export function JobModal({
                 className="inline-flex items-center gap-1.5 bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/40 text-indigo-200 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
               >
                 <Sparkles className={`w-3.5 h-3.5 ${aiBusy === 'fit' ? 'animate-spin' : ''}`} />
-                {aiBusy === 'fit' ? 'Analisando...' : 'Analisar Fit IA'}
+                {aiBusy === 'fit' ? 'Analisando...' : fitAnalysis ? 'Reanalisar Fit IA' : 'Analisar Fit IA'}
               </button>
             )}
             <button
@@ -301,8 +307,15 @@ export function JobModal({
 
           {fitAnalysis && (
             <div className="bg-indigo-500/10 border border-indigo-500/35 rounded-xl p-4 space-y-2 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-indigo-200 uppercase tracking-wider">Análise de Fit com IA</span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-indigo-200 uppercase tracking-wider">Análise de Fit com IA</span>
+                  {fitAnalysis.analisada_em && (
+                    <span className="text-[11px] text-slate-400">
+                      • Salva em {fitAnalysis.analisada_em}
+                    </span>
+                  )}
+                </div>
                 <span className="px-2.5 py-0.5 rounded-full bg-indigo-600 text-white font-bold">
                   Match: {fitAnalysis.score}/100
                 </span>
@@ -464,6 +477,7 @@ export function JobModal({
             </div>
           </div>
 
+          {/* GLASSDOOR */}
           <div className="bg-[#0b0f17]/70 border border-slate-800 rounded-xl p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-bold uppercase tracking-wider text-indigo-300">
@@ -541,6 +555,7 @@ export function JobModal({
             </div>
           </div>
 
+          {/* LINKEDIN 4 PERSONAS ASSISTANT */}
           <div className="bg-[#0b0f17]/70 border border-slate-800 rounded-xl p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">

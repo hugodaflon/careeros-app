@@ -72,6 +72,7 @@ export function KanbanBoard({
 
   return (
     <div className="px-4 sm:px-5 py-4 space-y-4">
+      {/* KPIs & Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
           {kpis.map((k) => (
@@ -144,6 +145,7 @@ export function KanbanBoard({
         </div>
       </div>
 
+      {/* 7-Stage Kanban */}
       <div className="overflow-x-auto pb-4">
         <div className="grid grid-cols-7 gap-3 min-w-[2020px] items-start">
           {STAGES.map((stage) => {
@@ -243,6 +245,20 @@ export function KanbanBoard({
                             >
                               {sal.text}
                             </span>
+                            {job.fit_analysis && typeof job.fit_analysis.score === 'number' && (
+                              <span
+                                title={job.fit_analysis.resumo || 'Análise de Fit com IA'}
+                                className={`text-[10.5px] font-bold px-1.5 py-0.5 rounded border tabular-nums ${
+                                  job.fit_analysis.score >= 80
+                                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                                    : job.fit_analysis.score >= 60
+                                      ? 'bg-indigo-500/15 border-indigo-500/40 text-indigo-200'
+                                      : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                                }`}
+                              >
+                                Fit {job.fit_analysis.score}%
+                              </span>
+                            )}
                             {job.glassdoor_nota !== null && job.glassdoor_nota !== undefined && (
                               <span className="text-[10.5px] font-semibold px-1.5 py-0.5 rounded border bg-cyan-500/10 border-cyan-500/30 text-cyan-300">
                                 ★ {Number(job.glassdoor_nota).toFixed(1)}

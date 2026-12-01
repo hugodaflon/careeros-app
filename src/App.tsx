@@ -366,6 +366,10 @@ export default function App() {
             setEditingJob(null)
             showToast(isNew ? 'Vaga criada no Supabase!' : 'Vaga atualizada!')
           }}
+          onJobPatched={(patched) => {
+            setJobs((prev) => prev.map((j) => (j.id === patched.id ? patched : j)))
+            setEditingJob((curr) => (curr && curr.id === patched.id ? patched : curr))
+          }}
           onToast={showToast}
         />
       )}

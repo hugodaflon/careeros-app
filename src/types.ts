@@ -1,3 +1,13 @@
+export interface FitAnalysis {
+  score: number
+  resumo: string
+  pontos_fortes: string[]
+  pontos_atencao: string[]
+  proxima_acao_sugerida: string
+  analisada_em?: string
+  model?: string
+}
+
 export interface Persona {
   role: string
   name: string
@@ -29,6 +39,7 @@ export interface Job {
   glassdoor_salario_fonte: string | null
   glassdoor_salario_status: string
   personas: Persona[]
+  fit_analysis?: FitAnalysis | null
   notas: string | null
   verificada_em: string
   created_at: string
