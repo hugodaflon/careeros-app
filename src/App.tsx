@@ -266,7 +266,6 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col">
-      {/* Topbar */}
       <header className="sticky top-0 z-30 backdrop-blur-md bg-[#0b0f17]/85 border-b border-slate-800 px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-4">
           <button
@@ -362,6 +361,7 @@ export default function App() {
             userEmail={user.email || ''}
             profile={profile}
             resumes={resumes}
+            jobs={jobs}
             onResumeSaved={(saved) => {
               setResumes((prev) => {
                 const exists = prev.some((r) => r.id === saved.id)

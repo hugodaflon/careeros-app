@@ -1,3 +1,5 @@
+import { formatPhoneDisplay, normalizeLinkedInUrl } from './lib/profileFormatters'
+
 export interface FitAnalysis {
   score: number
   resumo: string
@@ -70,14 +72,16 @@ export interface UserProfile {
   piso_pj: number | null
   piso_clt: number | null
   tolerancia_percentual: number
-  glassdoor_nota_minima: number
+  glassdoor_nota_minima: number | null
   bloquear_banco_talentos: boolean
   palavras_chave_negativas?: string[]
+  empresas_bloqueadas?: string[]
   travas_extras: string | null
   onboarding_completo: boolean
 }
 
 export type ResumeLanguage = 'pt-BR' | 'en'
+export type ResumeGenerationMode = 'preserve' | 'light_ats'
 
 export interface AtsExperienceItem {
   role: string
@@ -94,6 +98,49 @@ export interface AtsEducationItem {
   details?: string
 }
 
+export interface AtsCertificationItem {
+  name: string
+  issuer?: string
+  period?: string
+  details?: string
+}
+
+export interface AtsCustomSection {
+  title: string
+  items: string[]
+}
+
+export interface AtsOmittedItem {
+  role?: string
+  company?: string
+  text: string
+  reason?: string
+}
+
+export interface AtsIntegrityWarning {
+  section: 'experience' | 'location' | 'bullet' | 'certification' | 'truncation' | 'conflict'
+  label: string
+  detail: string
+  experience_index?: number
+  bullet_index?: number
+}
+
+export interface AtsSourceConflict {
+  field: string
+  structured_value: string
+  free_text_excerpt: string
+}
+
+export interface AtsIntegrityReport {
+  verified_items: number
+  flagged_items: number
+  auto_stripped_locations: number
+  source_truncated: boolean
+  source_char_count: number
+  warnings: AtsIntegrityWarning[]
+  conflicts: AtsSourceConflict[]
+}
+
 export interface AtsResumeContent {
   full_name: string
   headline: string
@@ -108,8 +155,13 @@ export interface AtsResumeContent {
   skills: string[]
   experiences: AtsExperienceItem[]
   education: AtsEducationItem[]
+  certifications?: AtsCertificationItem[]
+  custom_sections?: AtsCustomSection[]
   languages: string[]
+  omitted_items?: AtsOmittedItem[]
   ats_notes: string[]
+  generation_mode?: ResumeGenerationMode
+  integrity_report?: AtsIntegrityReport | null
 }
 
 export interface AtsResumeRecord {
@@ -123,6 +175,34 @@ export interface AtsResumeRecord {
   generated_at: string
   created_at: string
   updated_at: string
+}
+
+export interface JdDirectMatch {
+  term: string
+  category: string
+  evidence: string
+}
+
+export interface JdSynonymMatch {
+  jd_term: string
+  candidate_term: string
+  evidence: string
+  suggested_action: string
+}
+
+export interface JdMissingGap {
+  term: string
+  importance: 'obrigatorio' | 'desejavel'
+  note: string
+}
+
+export interface JdMatchAnalysis {
+  coverage_score: number
+  summary: string
+  direct_matches: JdDirectMatch[]
+  synonym_matches: JdSynonymMatch[]
+  missing_gaps: JdMissingGap[]
+  model?: string
 }
 
 export interface UserIntegration {
@@ -295,7 +375,6 @@ export function parsePersonaNotes(notes: string | null | undefined): {
     return { invite: after, followup: '' }
   }
 
-  // Texto legado sem cabeçalhos
   return raw.length <= 280 ? { invite: raw, followup: '' } : { invite: '', followup: raw }
 }
 
@@ -349,15 +428,18 @@ export function buildCurriculoMarkdown(profile: UserProfile | null, email?: stri
   const minPj = profile?.piso_pj ? Math.round(Number(profile.piso_pj) * (1 - tol / 100)) : null
   const minClt = profile?.piso_clt ? Math.round(Number(profile.piso_clt) * (1 - tol / 100)) : null
 
+  const formattedPhone = formatPhoneDisplay(profile?.telefone)
+  const normalizedLinkedin = normalizeLinkedInUrl(profile?.linkedin_url)
+
   return [
     `# Currículo Base — Fonte Única da Verdade (CareerOS)`,
     ``,
     `## 1. Dados Pessoais`,
     `- **Nome completo:** ${profile?.nome_completo || 'Não informado'}`,
     `- **E-mail:** ${email || 'Não informado'}`,
-    profile?.telefone ? `- **Telefone:** ${profile.telefone}` : '',
+    formattedPhone ? `- **Telefone:** ${formattedPhone}` : '',
     `- **Localização:** ${profile?.localizacao || 'Não informada'}${profile?.cep ? ` | CEP: ${profile.cep}` : ''}`,
-    profile?.linkedin_url ? `- **LinkedIn:** ${profile.linkedin_url}` : '',
+    normalizedLinkedin ? `- **LinkedIn:** ${normalizedLinkedin}` : '',
     profile?.portfolio_url ? `- **Portfólio / Site:** ${profile.portfolio_url}` : '',
     `- **Idiomas:** ${profile?.idiomas || 'Não informados'}`,
     ``,
@@ -377,10 +459,13 @@ export function buildCurriculoMarkdown(profile: UserProfile | null, email?: stri
     `- **Localidades aceitas:** ${profile?.localidades_aceitas || 'Não informadas'}`,
     `- **Piso PJ:** ${formatBRL(profile?.piso_pj) || 'N/I'}${minPj ? ` (mín. tolerado -${tol}%: ${formatBRL(minPj)})` : ''}`,
     `- **Piso CLT:** ${formatBRL(profile?.piso_clt) || 'N/I'}${minClt ? ` (mín. tolerado -${tol}%: ${formatBRL(minClt)})` : ''}`,
-    `- **Nota mínima Glassdoor:** >= ${profile?.glassdoor_nota_minima ?? 3.5} estrelas`,
+    `- **Nota mínima Glassdoor:** ${profile?.glassdoor_nota_minima != null ? `>= ${profile.glassdoor_nota_minima} estrelas` : 'Sem filtro ativo'}`,
     `- **Bloquear Banco de Talentos:** ${profile?.bloquear_banco_talentos !== false ? 'Sim' : 'Não'}`,
     profile?.palavras_chave_negativas?.length
-      ? `- **Palavras-chave negativas (evitar):** ${profile.palavras_chave_negativas.join(', ')}`
+      ? `- **Palavras-chave negativas (cargo/vaga):** ${profile.palavras_chave_negativas.join(', ')}`
+      : '',
+    profile?.empresas_bloqueadas?.length
+      ? `- **Empresas bloqueadas (contratantes):** ${profile.empresas_bloqueadas.join(', ')}`
       : '',
     profile?.travas_extras ? `- **Travas adicionais:** ${profile.travas_extras}` : '',
   ]

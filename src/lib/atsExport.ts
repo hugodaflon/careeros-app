@@ -1,10 +1,12 @@
 import type { AtsResumeContent, ResumeLanguage } from '../types'
+import { formatLinkedInCompact, formatPhoneDisplay } from './profileFormatters'
 
-interface SectionLabels {
+export interface SectionLabels {
   summary: string
   skills: string
   experience: string
   education: string
+  certifications: string
   languages: string
 }
 
@@ -15,6 +17,7 @@ export function getAtsSectionLabels(idioma: ResumeLanguage): SectionLabels {
       skills: 'CORE SKILLS & KEYWORDS',
       experience: 'PROFESSIONAL EXPERIENCE',
       education: 'EDUCATION',
+      certifications: 'CERTIFICATIONS & LICENSES',
       languages: 'LANGUAGES',
     }
   }
@@ -23,6 +26,7 @@ export function getAtsSectionLabels(idioma: ResumeLanguage): SectionLabels {
     skills: 'COMPETÊNCIAS E PALAVRAS-CHAVE',
     experience: 'EXPERIÊNCIA PROFISSIONAL',
     education: 'FORMAÇÃO ACADÊMICA',
+    certifications: 'CERTIFICAÇÕES E CURSOS',
     languages: 'IDIOMAS',
   }
 }
@@ -36,8 +40,8 @@ export function getContactParts(content: AtsResumeContent): string[] {
   return [
     c.location?.trim(),
     c.email?.trim(),
-    c.phone?.trim(),
-    c.linkedin?.trim() ? cleanContactUrl(c.linkedin) : '',
+    c.phone?.trim() ? formatPhoneDisplay(c.phone) : '',
+    c.linkedin?.trim() ? formatLinkedInCompact(c.linkedin) : '',
     c.portfolio?.trim() ? cleanContactUrl(c.portfolio) : '',
   ].filter(Boolean) as string[]
 }
@@ -63,7 +67,7 @@ export function buildAtsFilename(
   return `CV-${nameSlug}-${trackSlug}-${langTag}.${ext}`
 }
 
-function normalizePdfText(text: string): string {
+export function normalizePdfText(text: string): string {
   return String(text || '')
     .replace(/[\u2013\u2014]/g, '-')
     .replace(/[\u2018\u2019]/g, "'")
@@ -116,6 +120,28 @@ export function formatAtsResumePlainText(
     lines.push('')
   }
 
+  const cleanCerts = (content.certifications || []).filter((c) => c.name?.trim())
+  if (cleanCerts.length > 0) {
+    lines.push(labels.certifications)
+    for (const cert of cleanCerts) {
+      const title = [cert.name, cert.issuer].filter(Boolean).join(' - ')
+      const extra = [cert.period, cert.details].filter(Boolean).join(' | ')
+      lines.push(extra ? `${title} (${extra})` : title)
+    }
+    lines.push('')
+  }
+
+  const cleanCustom = (content.custom_sections || []).filter(
+    (s) => s.title?.trim() && s.items?.some((it) => it.trim()),
+  )
+  for (const sec of cleanCustom) {
+    lines.push(sec.title.trim().toUpperCase())
+    for (const item of sec.items) {
+      if (item.trim()) lines.push(`- ${item.trim()}`)
+    }
+    lines.push('')
+  }
+
   if (content.languages?.length) {
     lines.push(labels.languages, content.languages.join(' | '))
   }
@@ -123,15 +149,17 @@ export function formatAtsResumePlainText(
   return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim()
 }
 
-/**
- * Generates a 100% ATS-compliant vector PDF (selectable text, single-column,
- * standard Helvetica font, clean section hierarchy, no tables or images).
- */
-export async function exportAtsResumePdf(
+export interface BuiltAtsPdf {
+  filename: string
+  bytes: Uint8Array
+  blob: Blob
+}
+
+export async function buildAtsResumePdf(
   content: AtsResumeContent,
   eixo: string,
   idioma: ResumeLanguage,
-): Promise<string> {
+): Promise<BuiltAtsPdf> {
   const { jsPDF } = await import('jspdf')
   const labels = getAtsSectionLabels(idioma)
 
@@ -205,7 +233,37 @@ export async function exportAtsResumePdf(
     }
   }
 
-  // Header: Full Name
+  const drawTitleAndPeriod = (
+    title: string,
+    period: string,
+    fontSize: number,
+    lineHeight: number,
+    minBlockSpace: number,
+  ) => {
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(fontSize)
+    doc.setTextColor(15, 23, 42)
+
+    const periodWidth = period ? doc.getTextWidth(period) + 6 : 0
+    const titleMaxWidth = Math.max(60, contentWidth - periodWidth)
+    const titleLines = doc.splitTextToSize(title, titleMaxWidth) as string[]
+
+    ensureSpace(Math.max(minBlockSpace, titleLines.length * lineHeight + 6))
+    const firstLineY = y
+
+    for (const line of titleLines) {
+      doc.text(line, marginX, y)
+      y += lineHeight
+    }
+
+    if (period) {
+      doc.setFont('helvetica', 'normal')
+      doc.setFontSize(9)
+      doc.setTextColor(71, 85, 105)
+      doc.text(period, pageWidth - marginX, firstLineY, { align: 'right' })
+    }
+  }
+
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(18)
   doc.setTextColor(15, 23, 42)
@@ -218,7 +276,6 @@ export async function exportAtsResumePdf(
     y += 6.8
   }
 
-  // Headline
   if (content.headline?.trim()) {
     writeWrapped(content.headline, {
       fontSize: 11,
@@ -229,7 +286,6 @@ export async function exportAtsResumePdf(
     y += 0.8
   }
 
-  // Contact line
   const contactParts = getContactParts(content)
   if (contactParts.length > 0) {
     writeWrapped(contactParts.join('  |  '), {
@@ -246,7 +302,6 @@ export async function exportAtsResumePdf(
   doc.line(marginX, y, pageWidth - marginX, y)
   y += 3.5
 
-  // Summary
   if (content.summary?.trim()) {
     drawSectionHeading(labels.summary)
     writeWrapped(content.summary, {
@@ -257,11 +312,10 @@ export async function exportAtsResumePdf(
     y += 1.5
   }
 
-  // Skills
   const cleanSkills = (content.skills || []).map((s) => s.trim()).filter(Boolean)
   if (cleanSkills.length > 0) {
     drawSectionHeading(labels.skills)
-    writeWrapped(cleanSkills.join('  •  '), {
+    writeWrapped(cleanSkills.join('  |  '), {
       fontSize: 9.3,
       color: [30, 41, 59],
       lineHeight: 4.4,
@@ -269,7 +323,6 @@ export async function exportAtsResumePdf(
     y += 1.5
   }
 
-  // Experience
   if (content.experiences?.length > 0) {
     drawSectionHeading(labels.experience)
 
@@ -280,37 +333,7 @@ export async function exportAtsResumePdf(
         [exp.company, exp.location].filter(Boolean).join('  |  '),
       )
 
-      // Keep job header + first bullet together
-      ensureSpace(18)
-
-      // Role (left) & Period (right)
-      doc.setFont('helvetica', 'bold')
-      doc.setFontSize(10.2)
-      doc.setTextColor(15, 23, 42)
-
-      const periodWidth = periodText ? doc.getTextWidth(periodText) + 4 : 0
-      const roleMaxWidth = Math.max(60, contentWidth - periodWidth)
-      const roleLines = doc.splitTextToSize(roleText || companyLine, roleMaxWidth) as string[]
-
-      doc.text(roleLines[0] || '', marginX, y)
-      if (periodText) {
-        doc.setFont('helvetica', 'normal')
-        doc.setFontSize(9)
-        doc.setTextColor(71, 85, 105)
-        doc.text(periodText, pageWidth - marginX, y, { align: 'right' })
-      }
-      y += 4.4
-
-      if (roleLines.length > 1) {
-        doc.setFont('helvetica', 'bold')
-        doc.setFontSize(10.2)
-        doc.setTextColor(15, 23, 42)
-        for (let i = 1; i < roleLines.length; i++) {
-          ensureSpace(5)
-          doc.text(roleLines[i], marginX, y)
-          y += 4.4
-        }
-      }
+      drawTitleAndPeriod(roleText || companyLine, periodText, 10.2, 4.4, 18)
 
       if (companyLine && roleText) {
         writeWrapped(companyLine, {
@@ -323,7 +346,6 @@ export async function exportAtsResumePdf(
 
       y += 0.6
 
-      // Bullets
       const bullets = (exp.bullets || []).map((b) => normalizePdfText(b)).filter(Boolean)
       for (const bullet of bullets) {
         doc.setFont('helvetica', 'normal')
@@ -344,41 +366,17 @@ export async function exportAtsResumePdf(
     }
   }
 
-  // Education
   if (content.education?.length > 0) {
     drawSectionHeading(labels.education)
 
     for (const edu of content.education) {
-      ensureSpace(12)
       const degreeText = normalizePdfText(edu.degree)
       const periodText = normalizePdfText(edu.period || '')
       const instLine = normalizePdfText(
         [edu.institution, edu.details].filter(Boolean).join('  |  '),
       )
 
-      doc.setFont('helvetica', 'bold')
-      doc.setFontSize(9.8)
-      doc.setTextColor(15, 23, 42)
-      const periodWidth = periodText ? doc.getTextWidth(periodText) + 4 : 0
-      const degLines = doc.splitTextToSize(degreeText || instLine, Math.max(60, contentWidth - periodWidth)) as string[]
-
-      doc.text(degLines[0] || '', marginX, y)
-      if (periodText) {
-        doc.setFont('helvetica', 'normal')
-        doc.setFontSize(9)
-        doc.setTextColor(71, 85, 105)
-        doc.text(periodText, pageWidth - marginX, y, { align: 'right' })
-      }
-      y += 4.3
-
-      for (let i = 1; i < degLines.length; i++) {
-        ensureSpace(4.5)
-        doc.setFont('helvetica', 'bold')
-        doc.setFontSize(9.8)
-        doc.setTextColor(15, 23, 42)
-        doc.text(degLines[i], marginX, y)
-        y += 4.3
-      }
+      drawTitleAndPeriod(degreeText || instLine, periodText, 9.8, 4.3, 12)
 
       if (instLine && degreeText) {
         writeWrapped(instLine, {
@@ -391,7 +389,53 @@ export async function exportAtsResumePdf(
     }
   }
 
-  // Languages
+  const cleanCerts = (content.certifications || []).filter((c) => c.name?.trim())
+  if (cleanCerts.length > 0) {
+    drawSectionHeading(labels.certifications)
+
+    for (const cert of cleanCerts) {
+      const nameText = normalizePdfText(cert.name)
+      const periodText = normalizePdfText(cert.period || '')
+      const issuerLine = normalizePdfText(
+        [cert.issuer, cert.details].filter(Boolean).join('  |  '),
+      )
+
+      drawTitleAndPeriod(nameText, periodText, 9.7, 4.3, 11)
+
+      if (issuerLine) {
+        writeWrapped(issuerLine, {
+          fontSize: 9.2,
+          color: [51, 65, 85],
+          lineHeight: 4.1,
+        })
+      }
+      y += 1.5
+    }
+  }
+
+  const cleanCustom = (content.custom_sections || []).filter(
+    (s) => s.title?.trim() && s.items?.some((it) => it.trim()),
+  )
+  for (const sec of cleanCustom) {
+    drawSectionHeading(sec.title.trim().toUpperCase())
+    const items = sec.items.map((it) => normalizePdfText(it)).filter(Boolean)
+    for (const item of items) {
+      doc.setFont('helvetica', 'normal')
+      doc.setFontSize(9.4)
+      doc.setTextColor(30, 41, 59)
+      const indent = 4
+      const lines = doc.splitTextToSize(item, contentWidth - indent) as string[]
+      ensureSpace(lines.length * 4.2 + 1)
+      doc.text('-', marginX + 1.2, y)
+      for (const line of lines) {
+        doc.text(line, marginX + indent, y)
+        y += 4.2
+      }
+      y += 0.4
+    }
+    y += 1.6
+  }
+
   const cleanLangs = (content.languages || []).map((l) => l.trim()).filter(Boolean)
   if (cleanLangs.length > 0) {
     drawSectionHeading(labels.languages)
@@ -403,14 +447,31 @@ export async function exportAtsResumePdf(
   }
 
   const filename = buildAtsFilename(content.full_name, eixo, idioma, 'pdf')
-  doc.save(filename)
-  return filename
+  const arrayBuffer = doc.output('arraybuffer')
+  const bytes = new Uint8Array(arrayBuffer)
+  const blob = new Blob([bytes], { type: 'application/pdf' })
+  return { filename, bytes, blob }
 }
 
-/**
- * Generates a 100% ATS-compliant Word (.docx) file using single-column layout,
- * standard Calibri font, clean headings, and native bullet points.
- */
+export function triggerBlobDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
+export async function exportAtsResumePdf(
+  content: AtsResumeContent,
+  eixo: string,
+  idioma: ResumeLanguage,
+): Promise<string> {
+  const built = await buildAtsResumePdf(content, eixo, idioma)
+  triggerBlobDownload(built.blob, built.filename)
+  return built.filename
+}
+
 export async function exportAtsResumeDocx(
   content: AtsResumeContent,
   eixo: string,
@@ -447,7 +508,7 @@ export async function exportAtsResumeDocx(
           text: title,
           font: FONT,
           bold: true,
-          size: 22, // 11pt
+          size: 22,
           color: '0F172A',
         }),
       ],
@@ -455,7 +516,6 @@ export async function exportAtsResumeDocx(
 
   const children: InstanceType<typeof Paragraph>[] = []
 
-  // Full Name
   children.push(
     new Paragraph({
       spacing: { after: 40 },
@@ -464,14 +524,13 @@ export async function exportAtsResumeDocx(
           text: content.full_name || 'Candidato',
           font: FONT,
           bold: true,
-          size: 36, // 18pt
+          size: 36,
           color: '0F172A',
         }),
       ],
     }),
   )
 
-  // Headline
   if (content.headline?.trim()) {
     children.push(
       new Paragraph({
@@ -481,7 +540,7 @@ export async function exportAtsResumeDocx(
             text: content.headline.trim(),
             font: FONT,
             bold: true,
-            size: 23, // 11.5pt
+            size: 23,
             color: '334155',
           }),
         ],
@@ -489,7 +548,6 @@ export async function exportAtsResumeDocx(
     )
   }
 
-  // Contact line
   const contactParts = getContactParts(content)
   if (contactParts.length > 0) {
     children.push(
@@ -507,7 +565,7 @@ export async function exportAtsResumeDocx(
           new TextRun({
             text: contactParts.join('  |  '),
             font: FONT,
-            size: 19, // 9.5pt
+            size: 19,
             color: '475569',
           }),
         ],
@@ -515,7 +573,6 @@ export async function exportAtsResumeDocx(
     )
   }
 
-  // Summary
   if (content.summary?.trim()) {
     children.push(sectionHeading(labels.summary))
     children.push(
@@ -526,7 +583,7 @@ export async function exportAtsResumeDocx(
           new TextRun({
             text: content.summary.trim(),
             font: FONT,
-            size: 20, // 10pt
+            size: 20,
             color: '1E293B',
           }),
         ],
@@ -534,7 +591,6 @@ export async function exportAtsResumeDocx(
     )
   }
 
-  // Skills
   const cleanSkills = (content.skills || []).map((s) => s.trim()).filter(Boolean)
   if (cleanSkills.length > 0) {
     children.push(sectionHeading(labels.skills))
@@ -543,7 +599,7 @@ export async function exportAtsResumeDocx(
         spacing: { after: 100, line: 276 },
         children: [
           new TextRun({
-            text: cleanSkills.join('  •  '),
+            text: cleanSkills.join('  |  '),
             font: FONT,
             size: 20,
             color: '1E293B',
@@ -553,7 +609,6 @@ export async function exportAtsResumeDocx(
     )
   }
 
-  // Experience
   if (content.experiences?.length > 0) {
     children.push(sectionHeading(labels.experience))
 
@@ -563,7 +618,7 @@ export async function exportAtsResumeDocx(
           text: exp.role?.trim() || exp.company?.trim() || '',
           font: FONT,
           bold: true,
-          size: 21, // 10.5pt
+          size: 21,
           color: '0F172A',
         }),
       ]
@@ -631,7 +686,6 @@ export async function exportAtsResumeDocx(
     }
   }
 
-  // Education
   if (content.education?.length > 0) {
     children.push(sectionHeading(labels.education))
 
@@ -689,7 +743,88 @@ export async function exportAtsResumeDocx(
     }
   }
 
-  // Languages
+  const cleanCerts = (content.certifications || []).filter((c) => c.name?.trim())
+  if (cleanCerts.length > 0) {
+    children.push(sectionHeading(labels.certifications))
+
+    for (const cert of cleanCerts) {
+      const runs: InstanceType<typeof TextRun>[] = [
+        new TextRun({
+          text: cert.name.trim(),
+          font: FONT,
+          bold: true,
+          size: 20,
+          color: '0F172A',
+        }),
+      ]
+      if (cert.period?.trim()) {
+        runs.push(
+          new TextRun({
+            text: `\t${cert.period.trim()}`,
+            font: FONT,
+            size: 19,
+            color: '475569',
+          }),
+        )
+      }
+
+      children.push(
+        new Paragraph({
+          keepNext: true,
+          spacing: { before: 70, after: 25 },
+          tabStops: [
+            {
+              type: TabStopType.RIGHT,
+              position: TabStopPosition.MAX,
+            },
+          ],
+          children: runs,
+        }),
+      )
+
+      const issuerLine = [cert.issuer?.trim(), cert.details?.trim()].filter(Boolean).join('  |  ')
+      if (issuerLine) {
+        children.push(
+          new Paragraph({
+            spacing: { after: 55 },
+            children: [
+              new TextRun({
+                text: issuerLine,
+                font: FONT,
+                size: 19,
+                color: '334155',
+              }),
+            ],
+          }),
+        )
+      }
+    }
+  }
+
+  const cleanCustom = (content.custom_sections || []).filter(
+    (s) => s.title?.trim() && s.items?.some((it) => it.trim()),
+  )
+  for (const sec of cleanCustom) {
+    children.push(sectionHeading(sec.title.trim().toUpperCase()))
+    for (const item of sec.items) {
+      if (!item.trim()) continue
+      children.push(
+        new Paragraph({
+          bullet: { level: 0 },
+          spacing: { after: 45, line: 264 },
+          children: [
+            new TextRun({
+              text: item.trim(),
+              font: FONT,
+              size: 20,
+              color: '1E293B',
+            }),
+          ],
+        }),
+      )
+    }
+  }
+
   const cleanLangs = (content.languages || []).map((l) => l.trim()).filter(Boolean)
   if (cleanLangs.length > 0) {
     children.push(sectionHeading(labels.languages))
@@ -731,11 +866,6 @@ export async function exportAtsResumeDocx(
 
   const blob = await Packer.toBlob(doc)
   const filename = buildAtsFilename(content.full_name, eixo, idioma, 'docx')
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  a.click()
-  URL.revokeObjectURL(url)
+  triggerBlobDownload(blob, filename)
   return filename
 }

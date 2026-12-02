@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { supabase } from '../lib/supabase'
 import {
   MODEL_OPTIONS,
@@ -7,7 +7,39 @@ import {
   formatBRL,
   type UserProfile,
 } from '../types'
-import { ArrowLeft, Ban, Check, Copy, Download, LogOut, Plus, X } from 'lucide-react'
+import {
+  DI_GENDER_OPTIONS,
+  DI_ORIENTATION_OPTIONS,
+  DI_PRONOUN_OPTIONS,
+  DI_RACE_OPTIONS,
+  LANGUAGE_LEVEL_OPTIONS,
+  LANGUAGE_OPTIONS,
+  extractCepDigits,
+  fetchCityStateByCep,
+  formatCepInput,
+  formatLinkedInCompact,
+  formatPhoneBRInput,
+  formatPhoneDisplay,
+  normalizeLinkedInUrl,
+  parseLanguagesString,
+  resolveSelectWithOther,
+  serializeLanguages,
+  type LanguageEntry,
+} from '../lib/profileFormatters'
+import {
+  ArrowLeft,
+  Ban,
+  Building2,
+  Check,
+  Copy,
+  Download,
+  Loader2,
+  LogOut,
+  MapPin,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react'
 
 interface Props {
   userId: string
@@ -18,6 +50,10 @@ interface Props {
   onBack?: () => void
   onLogout: () => void
   onToast: (msg: string) => void
+}
+
+function emptyLanguageRow(): LanguageEntry {
+  return { language: '', customLanguage: '', level: 'Intermediário (B1-B2)' }
 }
 
 export function OnboardingView({
@@ -35,19 +71,39 @@ export function OnboardingView({
   const [error, setError] = useState<string | null>(null)
 
   const [nome, setNome] = useState(profile?.nome_completo || '')
+  const [cep, setCep] = useState(() => formatCepInput(profile?.cep || ''))
   const [localizacao, setLocalizacao] = useState(profile?.localizacao || '')
-  const [cep, setCep] = useState(profile?.cep || '')
-  const [telefone, setTelefone] = useState(profile?.telefone || '')
+  const [cepStatus, setCepStatus] = useState<'idle' | 'loading' | 'found' | 'not_found'>('idle')
+  const lastFetchedCepRef = useRef<string>(extractCepDigits(profile?.cep || ''))
+
+  const [telefone, setTelefone] = useState(() => formatPhoneDisplay(profile?.telefone))
   const [linkedinUrl, setLinkedinUrl] = useState(profile?.linkedin_url || '')
   const [portfolioUrl, setPortfolioUrl] = useState(profile?.portfolio_url || '')
   const [formacao, setFormacao] = useState(profile?.formacao_academica || '')
-  const [idiomas, setIdiomas] = useState(profile?.idiomas || '')
+
+  const [languageRows, setLanguageRows] = useState<LanguageEntry[]>(() => {
+    const parsed = parseLanguagesString(profile?.idiomas)
+    return parsed.length > 0 ? parsed : [emptyLanguageRow()]
+  })
 
   const [experiencia, setExperiencia] = useState(profile?.experiencia_resumida || '')
-  const [diPronomes, setDiPronomes] = useState(profile?.autodeclaracao_di?.pronomes || '')
-  const [diGenero, setDiGenero] = useState(profile?.autodeclaracao_di?.genero || '')
-  const [diRaca, setDiRaca] = useState(profile?.autodeclaracao_di?.raca || '')
-  const [diOrientacao, setDiOrientacao] = useState(profile?.autodeclaracao_di?.orientacao || '')
+
+  const initPronomes = resolveSelectWithOther(profile?.autodeclaracao_di?.pronomes, DI_PRONOUN_OPTIONS)
+  const initGenero = resolveSelectWithOther(profile?.autodeclaracao_di?.genero, DI_GENDER_OPTIONS)
+  const initRaca = resolveSelectWithOther(profile?.autodeclaracao_di?.raca, DI_RACE_OPTIONS)
+  const initOrientacao = resolveSelectWithOther(
+    profile?.autodeclaracao_di?.orientacao,
+    DI_ORIENTATION_OPTIONS,
+  )
+
+  const [diPronomes, setDiPronomes] = useState(initPronomes.selected)
+  const [diPronomesOutro, setDiPronomesOutro] = useState(initPronomes.custom)
+  const [diGenero, setDiGenero] = useState(initGenero.selected)
+  const [diGeneroOutro, setDiGeneroOutro] = useState(initGenero.custom)
+  const [diRaca, setDiRaca] = useState(initRaca.selected)
+  const [diRacaOutro, setDiRacaOutro] = useState(initRaca.custom)
+  const [diOrientacao, setDiOrientacao] = useState(initOrientacao.selected)
+  const [diOrientacaoOutro, setDiOrientacaoOutro] = useState(initOrientacao.custom)
 
   const [eixoInput, setEixoInput] = useState('')
   const [eixos, setEixos] = useState<string[]>(profile?.eixos_alvo || [])
@@ -60,11 +116,22 @@ export function OnboardingView({
   const [pisoPj, setPisoPj] = useState(profile?.piso_pj ? String(profile.piso_pj) : '')
   const [pisoClt, setPisoClt] = useState(profile?.piso_clt ? String(profile.piso_clt) : '')
   const [tolerancia, setTolerancia] = useState(String(profile?.tolerancia_percentual ?? 20))
-  const [gdMin, setGdMin] = useState(String(profile?.glassdoor_nota_minima ?? 3.5))
+
+  const [useGlassdoorFilter, setUseGlassdoorFilter] = useState<boolean>(() =>
+    profile ? profile.glassdoor_nota_minima !== null && profile.glassdoor_nota_minima !== undefined : true,
+  )
+  const [gdMin, setGdMin] = useState(
+    profile?.glassdoor_nota_minima != null ? String(profile.glassdoor_nota_minima) : '3.5',
+  )
   const [bloquearBanco, setBloquearBanco] = useState(profile?.bloquear_banco_talentos !== false)
+
   const [negKeywordInput, setNegKeywordInput] = useState('')
   const [palavrasNegativas, setPalavrasNegativas] = useState<string[]>(
     Array.isArray(profile?.palavras_chave_negativas) ? profile.palavras_chave_negativas : [],
+  )
+  const [blockedCompanyInput, setBlockedCompanyInput] = useState('')
+  const [empresasBloqueadas, setEmpresasBloqueadas] = useState<string[]>(
+    Array.isArray(profile?.empresas_bloqueadas) ? profile.empresas_bloqueadas : [],
   )
   const [travasExtras, setTravasExtras] = useState(profile?.travas_extras || '')
 
@@ -77,7 +144,7 @@ export function OnboardingView({
       .replace(/\s+/g, ' ')
   }
 
-  function mergeNegativeTerms(existing: string[], raw: string): string[] {
+  function mergeTermList(existing: string[], raw: string): string[] {
     const incoming = raw
       .split(/[,;\n]+/)
       .map((s) => s.trim().replace(/\s+/g, ' '))
@@ -96,8 +163,62 @@ export function OnboardingView({
 
   function addNegativeKeywords() {
     if (!negKeywordInput.trim()) return
-    setPalavrasNegativas((prev) => mergeNegativeTerms(prev, negKeywordInput))
+    setPalavrasNegativas((prev) => mergeTermList(prev, negKeywordInput))
     setNegKeywordInput('')
+  }
+
+  function addBlockedCompanies() {
+    if (!blockedCompanyInput.trim()) return
+    setEmpresasBloqueadas((prev) => mergeTermList(prev, blockedCompanyInput))
+    setBlockedCompanyInput('')
+  }
+
+  async function lookupCep(rawCep: string, force = false) {
+    const digits = extractCepDigits(rawCep)
+    if (digits.length !== 8) {
+      setCepStatus('idle')
+      return
+    }
+    if (!force && lastFetchedCepRef.current === digits && localizacao.trim()) {
+      return
+    }
+
+    lastFetchedCepRef.current = digits
+    setCepStatus('loading')
+    const found = await fetchCityStateByCep(digits)
+    if (lastFetchedCepRef.current !== digits) return
+    if (found) {
+      setLocalizacao(found.formatted)
+      setCepStatus('found')
+    } else {
+      setCepStatus('not_found')
+    }
+  }
+
+  function handleCepChange(raw: string) {
+    const formatted = formatCepInput(raw)
+    setCep(formatted)
+    const digits = extractCepDigits(formatted)
+    if (digits.length < 8) {
+      setCepStatus('idle')
+      return
+    }
+    void lookupCep(formatted, true)
+  }
+
+  function updateLanguageRow(index: number, patch: Partial<LanguageEntry>) {
+    setLanguageRows((prev) => prev.map((row, idx) => (idx === index ? { ...row, ...patch } : row)))
+  }
+
+  function addLanguageRow() {
+    setLanguageRows((prev) => [...prev, emptyLanguageRow()])
+  }
+
+  function removeLanguageRow(index: number) {
+    setLanguageRows((prev) => {
+      if (prev.length <= 1) return [emptyLanguageRow()]
+      return prev.filter((_, idx) => idx !== index)
+    })
   }
 
   function addEixo() {
@@ -129,6 +250,13 @@ export function OnboardingView({
         return false
       }
     }
+    if (target === 4 && useGlassdoorFilter) {
+      const parsedGd = Number(gdMin)
+      if (Number.isNaN(parsedGd) || parsedGd < 1 || parsedGd > 5) {
+        setError('A nota mínima do Glassdoor deve ficar entre 1.0 e 5.0 (ou desative o filtro).')
+        return false
+      }
+    }
     return true
   }
 
@@ -136,14 +264,30 @@ export function OnboardingView({
     e.preventDefault()
     if (!validateStep(1)) { setStep(1); return }
     if (!validateStep(3)) { setStep(3); return }
+    if (!validateStep(4)) { setStep(4); return }
 
     const finalPalavrasNegativas = negKeywordInput.trim()
-      ? mergeNegativeTerms(palavrasNegativas, negKeywordInput)
+      ? mergeTermList(palavrasNegativas, negKeywordInput)
       : palavrasNegativas
     if (negKeywordInput.trim()) {
       setPalavrasNegativas(finalPalavrasNegativas)
       setNegKeywordInput('')
     }
+
+    const finalEmpresasBloqueadas = blockedCompanyInput.trim()
+      ? mergeTermList(empresasBloqueadas, blockedCompanyInput)
+      : empresasBloqueadas
+    if (blockedCompanyInput.trim()) {
+      setEmpresasBloqueadas(finalEmpresasBloqueadas)
+      setBlockedCompanyInput('')
+    }
+
+    const normalizedPhone = formatPhoneDisplay(telefone) || null
+    const normalizedLinkedin = normalizeLinkedInUrl(linkedinUrl) || null
+    const serializedIdiomas = serializeLanguages(languageRows) || null
+
+    const resolveDiFinal = (selected: string, custom: string) =>
+      (selected === 'Outro' ? custom : selected).trim()
 
     setSaving(true)
     setError(null)
@@ -153,17 +297,17 @@ export function OnboardingView({
         nome_completo: nome.trim(),
         localizacao: localizacao.trim() || null,
         cep: cep.trim() || null,
-        telefone: telefone.trim() || null,
-        linkedin_url: linkedinUrl.trim() || null,
+        telefone: normalizedPhone,
+        linkedin_url: normalizedLinkedin,
         portfolio_url: portfolioUrl.trim() || null,
         formacao_academica: formacao.trim() || null,
         experiencia_resumida: experiencia.trim() || null,
-        idiomas: idiomas.trim() || null,
+        idiomas: serializedIdiomas,
         autodeclaracao_di: {
-          pronomes: diPronomes.trim(),
-          genero: diGenero.trim(),
-          raca: diRaca.trim(),
-          orientacao: diOrientacao.trim(),
+          pronomes: resolveDiFinal(diPronomes, diPronomesOutro),
+          genero: resolveDiFinal(diGenero, diGeneroOutro),
+          raca: resolveDiFinal(diRaca, diRacaOutro),
+          orientacao: resolveDiFinal(diOrientacao, diOrientacaoOutro),
         },
         eixos_alvo: eixos,
         senioridade_alvo: senioridades,
@@ -172,9 +316,10 @@ export function OnboardingView({
         piso_pj: pisoPj !== '' ? Number(pisoPj) : null,
         piso_clt: pisoClt !== '' ? Number(pisoClt) : null,
         tolerancia_percentual: Number(tolerancia || 20),
-        glassdoor_nota_minima: Number(gdMin || 3.5),
+        glassdoor_nota_minima: useGlassdoorFilter ? Number(gdMin || 3.5) : null,
         bloquear_banco_talentos: bloquearBanco,
         palavras_chave_negativas: finalPalavrasNegativas,
+        empresas_bloqueadas: finalEmpresasBloqueadas,
         travas_extras: travasExtras.trim() || null,
         onboarding_completo: true,
         updated_at: new Date().toISOString(),
@@ -216,6 +361,7 @@ export function OnboardingView({
   const tolNum = Math.min(50, Math.max(0, Number(tolerancia || 0)))
   const minPj = pisoPj ? Math.round(Number(pisoPj) * (1 - tolNum / 100)) : null
   const minClt = pisoClt ? Math.round(Number(pisoClt) * (1 - tolNum / 100)) : null
+  const linkedinPreview = formatLinkedInCompact(linkedinUrl)
 
   const stepsMeta = [
     { n: 1, label: 'Dados & Formação' },
@@ -279,7 +425,6 @@ export function OnboardingView({
           </div>
         </div>
 
-        {/* Stepper */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-6">
           {stepsMeta.map((s) => {
             const active = s.n === step
@@ -337,28 +482,53 @@ export function OnboardingView({
                   className="w-full bg-[#0b0f17] border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
                 />
               </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-400 mb-1.5">Localização (Cidade - UF)</label>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="block text-xs font-semibold text-slate-400">CEP</label>
+                    {cepStatus === 'loading' && (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-indigo-300">
+                        <Loader2 className="w-3 h-3 animate-spin" /> Buscando cidade...
+                      </span>
+                    )}
+                    {cepStatus === 'found' && (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-emerald-300">
+                        <MapPin className="w-3 h-3" /> Cidade preenchida
+                      </span>
+                    )}
+                    {cepStatus === 'not_found' && (
+                      <span className="text-[11px] text-amber-300">CEP não encontrado</span>
+                    )}
+                  </div>
                   <input
                     type="text"
-                    value={localizacao}
-                    onChange={(e) => setLocalizacao(e.target.value)}
-                    placeholder="Ex.: Rio de Janeiro - RJ"
+                    inputMode="numeric"
+                    value={cep}
+                    onChange={(e) => handleCepChange(e.target.value)}
+                    onBlur={() => void lookupCep(cep, false)}
+                    placeholder="Ex.: 20540-370"
+                    maxLength={9}
                     className="w-full bg-[#0b0f17] border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-400 mb-1.5">CEP</label>
+                  <label className="block text-xs font-semibold text-slate-400 mb-1.5">
+                    Localização (Cidade - UF)
+                  </label>
                   <input
                     type="text"
-                    value={cep}
-                    onChange={(e) => setCep(e.target.value)}
-                    placeholder="Ex.: 20540-370"
+                    value={localizacao}
+                    onChange={(e) => {
+                      setLocalizacao(e.target.value)
+                      if (cepStatus === 'found') setCepStatus('idle')
+                    }}
+                    placeholder="Preenchido pelo CEP ou digite (ex.: Rio de Janeiro - RJ)"
                     className="w-full bg-[#0b0f17] border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
               </div>
+
               <div className="bg-[#0b0f17]/70 border border-slate-800 rounded-xl p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold uppercase tracking-wider text-indigo-300">
@@ -368,27 +538,45 @@ export function OnboardingView({
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-400 mb-1">Telefone / WhatsApp</label>
+                    <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+                      Telefone / WhatsApp
+                    </label>
                     <input
                       type="tel"
                       value={telefone}
-                      onChange={(e) => setTelefone(e.target.value)}
-                      placeholder="Ex.: +55 (21) 99999-9999"
+                      onChange={(e) => setTelefone(formatPhoneBRInput(e.target.value))}
+                      placeholder="+55 (21) 99999-9999"
                       className="w-full bg-[#121826] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
                     />
+                    <p className="text-[10px] text-slate-500 mt-1">
+                      Máscara BR (+55) automática • aceita outro DDI com +
+                    </p>
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-400 mb-1">LinkedIn</label>
+                    <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+                      LinkedIn (URL ou handle)
+                    </label>
                     <input
                       type="text"
                       value={linkedinUrl}
                       onChange={(e) => setLinkedinUrl(e.target.value)}
-                      placeholder="linkedin.com/in/seu-perfil"
+                      onBlur={(e) => {
+                        const normalized = normalizeLinkedInUrl(e.target.value)
+                        if (normalized) setLinkedinUrl(normalized)
+                      }}
+                      placeholder="seu-perfil ou linkedin.com/in/..."
                       className="w-full bg-[#121826] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
                     />
+                    {linkedinPreview && (
+                      <p className="text-[10px] text-indigo-300/90 mt-1 truncate" title={linkedinPreview}>
+                        {linkedinPreview}
+                      </p>
+                    )}
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-400 mb-1">Portfólio / Site / GitHub</label>
+                    <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+                      Portfólio / Site / GitHub
+                    </label>
                     <input
                       type="text"
                       value={portfolioUrl}
@@ -399,6 +587,7 @@ export function OnboardingView({
                   </div>
                 </div>
               </div>
+
               <div>
                 <label className="block text-xs font-semibold text-slate-400 mb-1.5">Formação acadêmica</label>
                 <textarea
@@ -409,15 +598,80 @@ export function OnboardingView({
                   className="w-full bg-[#0b0f17] border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
                 />
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-400 mb-1.5">Idiomas</label>
-                <input
-                  type="text"
-                  value={idiomas}
-                  onChange={(e) => setIdiomas(e.target.value)}
-                  placeholder="Ex.: Português – Nativo | Inglês – Fluente | Espanhol – Intermediário"
-                  className="w-full bg-[#0b0f17] border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
-                />
+
+              <div className="bg-[#0b0f17]/70 border border-slate-800 rounded-xl p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-bold uppercase tracking-wider text-indigo-300">
+                    Idiomas
+                  </label>
+                  <button
+                    type="button"
+                    onClick={addLanguageRow}
+                    className="inline-flex items-center gap-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Adicionar idioma
+                  </button>
+                </div>
+
+                <div className="space-y-2">
+                  {languageRows.map((row, idx) => (
+                    <div key={idx} className="space-y-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 items-center">
+                        <select
+                          value={row.language}
+                          onChange={(e) =>
+                            updateLanguageRow(idx, {
+                              language: e.target.value,
+                              customLanguage: e.target.value === 'Outro' ? row.customLanguage : '',
+                            })
+                          }
+                          aria-label={`Idioma ${idx + 1}`}
+                          className="w-full bg-[#121826] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
+                        >
+                          <option value="">Selecione o idioma...</option>
+                          {LANGUAGE_OPTIONS.map((opt) => (
+                            <option key={opt} value={opt}>
+                              {opt}
+                            </option>
+                          ))}
+                        </select>
+
+                        <select
+                          value={row.level}
+                          onChange={(e) => updateLanguageRow(idx, { level: e.target.value })}
+                          aria-label={`Nível do idioma ${idx + 1}`}
+                          className="w-full bg-[#121826] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
+                        >
+                          {LANGUAGE_LEVEL_OPTIONS.map((lvl) => (
+                            <option key={lvl} value={lvl}>
+                              {lvl}
+                            </option>
+                          ))}
+                        </select>
+
+                        <button
+                          type="button"
+                          onClick={() => removeLanguageRow(idx)}
+                          title="Remover idioma"
+                          aria-label={`Remover idioma ${idx + 1}`}
+                          className="inline-flex items-center justify-center p-2 rounded-lg bg-slate-800/80 hover:bg-rose-500/20 border border-slate-700 hover:border-rose-500/40 text-slate-400 hover:text-rose-300 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      {row.language === 'Outro' && (
+                        <input
+                          type="text"
+                          value={row.customLanguage}
+                          onChange={(e) => updateLanguageRow(idx, { customLanguage: e.target.value })}
+                          placeholder="Informe o idioma (ex.: Coreano, Holandês...)"
+                          className="w-full bg-[#121826] border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:border-indigo-500 focus:outline-none"
+                        />
+                      )}
+                    </div>
+                  ))}
+                </div>
               </div>
             </>
           )}
@@ -448,34 +702,121 @@ export function OnboardingView({
                   <span className="text-[11px] text-slate-500">Para agilizar formulários</span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <input
-                    type="text"
-                    value={diPronomes}
-                    onChange={(e) => setDiPronomes(e.target.value)}
-                    placeholder="Pronomes (ex.: Ele/Dele)"
-                    className="bg-[#121826] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
-                  />
-                  <input
-                    type="text"
-                    value={diGenero}
-                    onChange={(e) => setDiGenero(e.target.value)}
-                    placeholder="Identidade de gênero"
-                    className="bg-[#121826] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
-                  />
-                  <input
-                    type="text"
-                    value={diRaca}
-                    onChange={(e) => setDiRaca(e.target.value)}
-                    placeholder="Raça / Cor"
-                    className="bg-[#121826] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
-                  />
-                  <input
-                    type="text"
-                    value={diOrientacao}
-                    onChange={(e) => setDiOrientacao(e.target.value)}
-                    placeholder="Orientação sexual"
-                    className="bg-[#121826] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
-                  />
+                  <div className="space-y-1.5">
+                    <label className="block text-[11px] font-semibold text-slate-400">Pronomes</label>
+                    <select
+                      value={diPronomes}
+                      onChange={(e) => {
+                        setDiPronomes(e.target.value)
+                        if (e.target.value !== 'Outro') setDiPronomesOutro('')
+                      }}
+                      className="w-full bg-[#121826] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
+                    >
+                      <option value="">Não informado</option>
+                      {DI_PRONOUN_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                    {diPronomes === 'Outro' && (
+                      <input
+                        type="text"
+                        value={diPronomesOutro}
+                        onChange={(e) => setDiPronomesOutro(e.target.value)}
+                        placeholder="Especifique seus pronomes"
+                        className="w-full bg-[#121826] border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:border-indigo-500 focus:outline-none"
+                      />
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-[11px] font-semibold text-slate-400">
+                      Identidade de gênero
+                    </label>
+                    <select
+                      value={diGenero}
+                      onChange={(e) => {
+                        setDiGenero(e.target.value)
+                        if (e.target.value !== 'Outro') setDiGeneroOutro('')
+                      }}
+                      className="w-full bg-[#121826] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
+                    >
+                      <option value="">Não informado</option>
+                      {DI_GENDER_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                    {diGenero === 'Outro' && (
+                      <input
+                        type="text"
+                        value={diGeneroOutro}
+                        onChange={(e) => setDiGeneroOutro(e.target.value)}
+                        placeholder="Especifique sua identidade de gênero"
+                        className="w-full bg-[#121826] border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:border-indigo-500 focus:outline-none"
+                      />
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-[11px] font-semibold text-slate-400">Raça / Cor</label>
+                    <select
+                      value={diRaca}
+                      onChange={(e) => {
+                        setDiRaca(e.target.value)
+                        if (e.target.value !== 'Outro') setDiRacaOutro('')
+                      }}
+                      className="w-full bg-[#121826] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
+                    >
+                      <option value="">Não informado</option>
+                      {DI_RACE_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                    {diRaca === 'Outro' && (
+                      <input
+                        type="text"
+                        value={diRacaOutro}
+                        onChange={(e) => setDiRacaOutro(e.target.value)}
+                        placeholder="Especifique raça / cor"
+                        className="w-full bg-[#121826] border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:border-indigo-500 focus:outline-none"
+                      />
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-[11px] font-semibold text-slate-400">
+                      Orientação sexual
+                    </label>
+                    <select
+                      value={diOrientacao}
+                      onChange={(e) => {
+                        setDiOrientacao(e.target.value)
+                        if (e.target.value !== 'Outro') setDiOrientacaoOutro('')
+                      }}
+                      className="w-full bg-[#121826] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
+                    >
+                      <option value="">Não informado</option>
+                      {DI_ORIENTATION_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                    {diOrientacao === 'Outro' && (
+                      <input
+                        type="text"
+                        value={diOrientacaoOutro}
+                        onChange={(e) => setDiOrientacaoOutro(e.target.value)}
+                        placeholder="Especifique sua orientação sexual"
+                        className="w-full bg-[#121826] border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:border-indigo-500 focus:outline-none"
+                      />
+                    )}
+                  </div>
                 </div>
               </div>
             </>
@@ -637,22 +978,41 @@ export function OnboardingView({
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-400 mb-1.5">
-                    Nota mínima Glassdoor (★)
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+                <div className="bg-[#0b0f17] border border-slate-700 rounded-lg p-3 space-y-2.5">
+                  <label className="flex items-center gap-2.5 cursor-pointer text-xs font-semibold text-slate-200">
+                    <input
+                      type="checkbox"
+                      checked={useGlassdoorFilter}
+                      onChange={(e) => {
+                        setUseGlassdoorFilter(e.target.checked)
+                        if (e.target.checked && !gdMin.trim()) setGdMin('3.5')
+                      }}
+                      className="accent-indigo-500 w-4 h-4"
+                    />
+                    Filtrar por nota mínima no Glassdoor (opcional)
                   </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={5}
-                    step={0.1}
-                    value={gdMin}
-                    onChange={(e) => setGdMin(e.target.value)}
-                    className="w-full bg-[#0b0f17] border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
-                  />
+                  {useGlassdoorFilter ? (
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] text-slate-400 shrink-0">Nota mínima (★):</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={5}
+                        step={0.1}
+                        value={gdMin}
+                        onChange={(e) => setGdMin(e.target.value)}
+                        className="w-24 bg-[#121826] border border-slate-700 rounded-lg px-2.5 py-1.5 text-sm text-white focus:border-indigo-500 focus:outline-none"
+                      />
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-slate-500">
+                      Filtro desativado — vagas não serão descartadas pela nota do Glassdoor.
+                    </p>
+                  )}
                 </div>
-                <label className="flex items-center gap-2.5 bg-[#0b0f17] border border-slate-700 rounded-lg px-3 py-2.5 cursor-pointer text-xs text-slate-200">
+
+                <label className="flex items-center gap-2.5 bg-[#0b0f17] border border-slate-700 rounded-lg px-3 py-3 cursor-pointer text-xs text-slate-200">
                   <input
                     type="checkbox"
                     checked={bloquearBanco}
@@ -663,66 +1023,130 @@ export function OnboardingView({
                 </label>
               </div>
 
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <label className="block text-xs font-semibold text-slate-400">
-                    Palavras-chave negativas (termos a evitar)
-                  </label>
+              <div className="space-y-4">
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="block text-xs font-semibold text-slate-400">
+                      Palavras-chave negativas — Cargo ou Vaga
+                    </label>
+                    {palavrasNegativas.length > 0 && (
+                      <span className="text-[11px] font-semibold text-rose-300">
+                        {palavrasNegativas.length}{' '}
+                        {palavrasNegativas.length === 1 ? 'termo bloqueado' : 'termos bloqueados'}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-500 mb-2">
+                    Evita vagas cujo título, modelo ou descrição contenham estes termos. Separe por vírgula ou aperte Enter.
+                  </p>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={negKeywordInput}
+                      onChange={(e) => setNegKeywordInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          addNegativeKeywords()
+                        }
+                      }}
+                      placeholder="Ex.: vendas, SDR, suporte técnico, presencial, estágio..."
+                      className="flex-1 bg-[#0b0f17] border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:border-rose-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={addNegativeKeywords}
+                      className="inline-flex items-center gap-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Adicionar
+                    </button>
+                  </div>
                   {palavrasNegativas.length > 0 && (
-                    <span className="text-[11px] font-semibold text-rose-300">
-                      {palavrasNegativas.length}{' '}
-                      {palavrasNegativas.length === 1 ? 'termo bloqueado' : 'termos bloqueados'}
-                    </span>
+                    <div className="flex flex-wrap gap-2 mt-2.5">
+                      {palavrasNegativas.map((term) => (
+                        <span
+                          key={term}
+                          className="inline-flex items-center gap-1.5 bg-rose-500/15 border border-rose-500/40 text-rose-200 px-3 py-1 rounded-full text-xs font-medium"
+                        >
+                          <Ban className="w-3 h-3 text-rose-400 shrink-0" />
+                          {term}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPalavrasNegativas(palavrasNegativas.filter((i) => i !== term))
+                            }
+                            className="hover:text-white cursor-pointer"
+                            aria-label={`Remover termo ${term}`}
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
                   )}
                 </div>
-                <p className="text-[11px] text-slate-500 mb-2">
-                  Vagas cujo título, empresa ou descrição contenham estes termos serão evitadas automaticamente nas buscas. Separe vários termos por vírgula ou aperte Enter.
-                </p>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={negKeywordInput}
-                    onChange={(e) => setNegKeywordInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault()
-                        addNegativeKeywords()
-                      }
-                    }}
-                    placeholder="Ex.: vendas, SDR, suporte técnico, presencial, estágio..."
-                    className="flex-1 bg-[#0b0f17] border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:border-rose-500 focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={addNegativeKeywords}
-                    className="inline-flex items-center gap-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" /> Adicionar
-                  </button>
-                </div>
-                {palavrasNegativas.length > 0 && (
-                  <div className="flex flex-wrap gap-2 mt-3">
-                    {palavrasNegativas.map((term) => (
-                      <span
-                        key={term}
-                        className="inline-flex items-center gap-1.5 bg-rose-500/15 border border-rose-500/40 text-rose-200 px-3 py-1 rounded-full text-xs font-medium"
-                      >
-                        <Ban className="w-3 h-3 text-rose-400 shrink-0" />
-                        {term}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setPalavrasNegativas(palavrasNegativas.filter((i) => i !== term))
-                          }
-                          className="hover:text-white cursor-pointer"
-                          aria-label={`Remover termo ${term}`}
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
+
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="block text-xs font-semibold text-slate-400">
+                      Empresas bloqueadas — Contratantes a evitar
+                    </label>
+                    {empresasBloqueadas.length > 0 && (
+                      <span className="text-[11px] font-semibold text-amber-300">
+                        {empresasBloqueadas.length}{' '}
+                        {empresasBloqueadas.length === 1 ? 'empresa bloqueada' : 'empresas bloqueadas'}
                       </span>
-                    ))}
+                    )}
                   </div>
-                )}
+                  <p className="text-[11px] text-slate-500 mb-2">
+                    Evita vagas publicadas por estas empresas contratantes (não bloqueia menções em descrições de outras vagas).
+                  </p>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={blockedCompanyInput}
+                      onChange={(e) => setBlockedCompanyInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          addBlockedCompanies()
+                        }
+                      }}
+                      placeholder="Ex.: Empresa X, Consultoria Y, Agência Z..."
+                      className="flex-1 bg-[#0b0f17] border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:border-amber-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={addBlockedCompanies}
+                      className="inline-flex items-center gap-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Adicionar
+                    </button>
+                  </div>
+                  {empresasBloqueadas.length > 0 && (
+                    <div className="flex flex-wrap gap-2 mt-2.5">
+                      {empresasBloqueadas.map((company) => (
+                        <span
+                          key={company}
+                          className="inline-flex items-center gap-1.5 bg-amber-500/15 border border-amber-500/40 text-amber-200 px-3 py-1 rounded-full text-xs font-medium"
+                        >
+                          <Building2 className="w-3 h-3 text-amber-400 shrink-0" />
+                          {company}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEmpresasBloqueadas(empresasBloqueadas.filter((i) => i !== company))
+                            }
+                            className="hover:text-white cursor-pointer"
+                            aria-label={`Remover empresa ${company}`}
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
 
               <div>
