@@ -36,6 +36,8 @@ export function IntegrationsView({
 
   const hasCustomKey = Boolean(integration?.has_custom_ai_key)
   const gmailConnected = Boolean(integration?.gmail_connected)
+  const outlookConnected = Boolean(integration?.outlook_connected)
+  const anyEmailConnected = gmailConnected || outlookConnected
   const usedPct = Math.min(100, Math.round((aiUsage.actions_count / FREE_DAILY_LIMIT) * 100))
 
   async function handleSaveAiKey() {
@@ -115,6 +117,50 @@ export function IntegrationsView({
     }
   }
 
+  async function handleConnectOutlook() {
+    setBusyAction('outlook_connect')
+    setStatusError(null)
+    try {
+      const res = await callEdgeFunction<{ auth_url?: string }>('outlook-oauth', {
+        redirect_origin: `${window.location.origin}${window.location.pathname}`,
+      })
+      if (res.auth_url) {
+        window.location.href = res.auth_url
+      }
+    } catch (err) {
+      setStatusError(err instanceof Error ? err.message : 'Erro ao iniciar conexão com Outlook / Hotmail.')
+      setBusyAction(null)
+    }
+  }
+
+  async function handleDisconnectOutlook() {
+    setBusyAction('outlook_disconnect')
+    setStatusError(null)
+    try {
+      await callEdgeFunction('manage-secrets', { action: 'disconnect_outlook' })
+      await onRefreshAll()
+      onToast('Outlook / Hotmail desconectado.')
+    } catch (err) {
+      setStatusError(err instanceof Error ? err.message : 'Erro ao desconectar Outlook / Hotmail.')
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  async function handleRunOutlookRadar() {
+    setBusyAction('outlook_radar')
+    setStatusError(null)
+    try {
+      const res = await callEdgeFunction<{ summary?: string }>('outlook-radar', {})
+      await onRefreshAll()
+      onToast(res.summary || 'Radar Outlook concluído!')
+    } catch (err) {
+      setStatusError(err instanceof Error ? err.message : 'Erro no Radar Outlook.')
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
   async function handleRunJobSweep() {
     setBusyAction('job_sweep')
     setStatusError(null)
@@ -134,7 +180,7 @@ export function IntegrationsView({
       <div>
         <h1 className="text-xl font-bold text-white">Integrações, IA & Automações</h1>
         <p className="text-sm text-slate-400 mt-0.5">
-          Conecte seu Gmail, ative uso ilimitado de IA com sua própria chave Gemini (BYOK) e dispare varreduras na nuvem.
+          Conecte seu e-mail (Gmail ou Outlook/Hotmail), ative uso ilimitado de IA com sua própria chave Gemini (BYOK) e dispare varreduras na nuvem.
         </p>
       </div>
 
@@ -243,7 +289,7 @@ export function IntegrationsView({
           )}
         </section>
 
-        {/* GMAIL OAUTH CARD */}
+        {/* EMAIL RADAR CARD (GMAIL + OUTLOOK/HOTMAIL) */}
         <section className="bg-[#121826] border border-slate-800 rounded-2xl p-5 flex flex-col justify-between gap-4">
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -252,13 +298,13 @@ export function IntegrationsView({
                   <Mail className="w-4 h-4" />
                 </div>
                 <div>
-                  <h2 className="text-sm font-bold text-white">Radar de E-mails (Gmail)</h2>
+                  <h2 className="text-sm font-bold text-white">Radar de E-mails</h2>
                   <p className="text-xs text-slate-400">Detecta entrevistas, testes e negativas automaticamente</p>
                 </div>
               </div>
-              {gmailConnected ? (
+              {anyEmailConnected ? (
                 <span className="inline-flex items-center gap-1 text-[11px] font-semibold bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 px-2.5 py-1 rounded-full">
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Conectado
+                  <CheckCircle2 className="w-3.5 h-3.5" /> Ativo
                 </span>
               ) : (
                 <span className="text-[11px] font-semibold bg-slate-800 border border-slate-700 text-slate-400 px-2.5 py-1 rounded-full">
@@ -267,57 +313,133 @@ export function IntegrationsView({
               )}
             </div>
 
-            {gmailConnected ? (
-              <div className="bg-[#0b0f17] border border-slate-800 rounded-xl p-3.5 text-xs space-y-1">
-                <div className="text-slate-300">
-                  Conta conectada: <strong className="text-white">{integration?.gmail_email || 'Gmail'}</strong>
-                </div>
-                <div className="text-slate-500">
-                  Última sincronização:{' '}
-                  {integration?.gmail_last_sync_at
-                    ? new Date(integration.gmail_last_sync_at).toLocaleString('pt-BR')
-                    : 'Ainda não sincronizado'}
-                </div>
-              </div>
-            ) : (
-              <p className="text-xs text-slate-400 bg-[#0b0f17] border border-slate-800 rounded-xl p-3.5">
-                Autorize acesso somente leitura (<code className="text-cyan-300">gmail.readonly</code>) para o CareerOS monitorar e-mails de Gupy, Inhire, Greenhouse, Workday, Ashby e LinkedIn e atualizar seus cards automaticamente.
-              </p>
-            )}
-          </div>
+            <p className="text-[11px] text-slate-400">
+              Acesso somente leitura para monitorar retornos de Gupy, Inhire, Greenhouse, Workday, Ashby, LinkedIn e recrutadores. Conecte Gmail, Outlook/Hotmail ou ambos.
+            </p>
 
-          <div className="flex flex-wrap gap-2">
-            {gmailConnected ? (
-              <>
+            {/* GMAIL PROVIDER */}
+            <div className="bg-[#0b0f17] border border-slate-800 rounded-xl p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold text-white">Google Gmail</div>
+                  <div className="text-[11px] text-slate-500">@gmail.com ou Google Workspace</div>
+                </div>
+                {gmailConnected ? (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 px-2 py-0.5 rounded-full">
+                    <CheckCircle2 className="w-3 h-3" /> Conectado
+                  </span>
+                ) : (
+                  <span className="text-[11px] text-slate-500">Não conectado</span>
+                )}
+              </div>
+
+              {gmailConnected ? (
+                <>
+                  <div className="text-[11px] space-y-0.5">
+                    <div className="text-slate-300">
+                      Conta: <strong className="text-white">{integration?.gmail_email || 'Gmail'}</strong>
+                    </div>
+                    <div className="text-slate-500">
+                      Última sincronização:{' '}
+                      {integration?.gmail_last_sync_at
+                        ? new Date(integration.gmail_last_sync_at).toLocaleString('pt-BR')
+                        : 'Ainda não sincronizado'}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={handleRunGmailRadar}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white py-1.5 px-3 rounded-lg text-xs font-semibold cursor-pointer"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${busyAction === 'gmail_radar' ? 'animate-spin' : ''}`} />
+                      {busyAction === 'gmail_radar' ? 'Lendo Gmail...' : 'Sincronizar Gmail'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={handleDisconnectGmail}
+                      className="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 py-1.5 px-3 rounded-lg text-xs font-semibold cursor-pointer"
+                    >
+                      Desconectar
+                    </button>
+                  </div>
+                </>
+              ) : (
                 <button
                   type="button"
                   disabled={busyAction !== null}
-                  onClick={handleRunGmailRadar}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white py-2 px-3 rounded-lg text-xs font-semibold cursor-pointer"
+                  onClick={handleConnectGmail}
+                  className="w-full inline-flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white py-2 px-3 rounded-lg text-xs font-semibold cursor-pointer"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${busyAction === 'gmail_radar' ? 'animate-spin' : ''}`} />
-                  {busyAction === 'gmail_radar' ? 'Lendo Gmail...' : 'Sincronizar Gmail Agora'}
+                  <Mail className="w-3.5 h-3.5" />
+                  {busyAction === 'gmail_connect' ? 'Redirecionando...' : 'Conectar Gmail (1 clique)'}
                 </button>
+              )}
+            </div>
+
+            {/* OUTLOOK / HOTMAIL PROVIDER */}
+            <div className="bg-[#0b0f17] border border-slate-800 rounded-xl p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold text-white">Microsoft Outlook / Hotmail</div>
+                  <div className="text-[11px] text-slate-500">@outlook.com, @hotmail.com, @live.com ou Microsoft 365</div>
+                </div>
+                {outlookConnected ? (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 px-2 py-0.5 rounded-full">
+                    <CheckCircle2 className="w-3 h-3" /> Conectado
+                  </span>
+                ) : (
+                  <span className="text-[11px] text-slate-500">Não conectado</span>
+                )}
+              </div>
+
+              {outlookConnected ? (
+                <>
+                  <div className="text-[11px] space-y-0.5">
+                    <div className="text-slate-300">
+                      Conta: <strong className="text-white">{integration?.outlook_email || 'Outlook'}</strong>
+                    </div>
+                    <div className="text-slate-500">
+                      Última sincronização:{' '}
+                      {integration?.outlook_last_sync_at
+                        ? new Date(integration.outlook_last_sync_at).toLocaleString('pt-BR')
+                        : 'Ainda não sincronizado'}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={handleRunOutlookRadar}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white py-1.5 px-3 rounded-lg text-xs font-semibold cursor-pointer"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${busyAction === 'outlook_radar' ? 'animate-spin' : ''}`} />
+                      {busyAction === 'outlook_radar' ? 'Lendo Outlook...' : 'Sincronizar Outlook'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={handleDisconnectOutlook}
+                      className="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 py-1.5 px-3 rounded-lg text-xs font-semibold cursor-pointer"
+                    >
+                      Desconectar
+                    </button>
+                  </div>
+                </>
+              ) : (
                 <button
                   type="button"
                   disabled={busyAction !== null}
-                  onClick={handleDisconnectGmail}
-                  className="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 py-2 px-3 rounded-lg text-xs font-semibold cursor-pointer"
+                  onClick={handleConnectOutlook}
+                  className="w-full inline-flex items-center justify-center gap-2 bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white py-2 px-3 rounded-lg text-xs font-semibold cursor-pointer"
                 >
-                  Desconectar
+                  <Mail className="w-3.5 h-3.5" />
+                  {busyAction === 'outlook_connect' ? 'Redirecionando...' : 'Conectar Outlook / Hotmail (1 clique)'}
                 </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                disabled={busyAction !== null}
-                onClick={handleConnectGmail}
-                className="w-full inline-flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white py-2.5 px-4 rounded-lg text-xs font-semibold cursor-pointer"
-              >
-                <Mail className="w-4 h-4" />
-                {busyAction === 'gmail_connect' ? 'Redirecionando...' : 'Conectar Gmail (1 clique)'}
-              </button>
-            )}
+              )}
+            </div>
           </div>
         </section>
       </div>
@@ -365,10 +487,16 @@ export function IntegrationsView({
                       className={`px-2 py-0.5 rounded font-semibold text-[11px] ${
                         run.run_type === 'job_sweep'
                           ? 'bg-indigo-500/15 text-indigo-300'
-                          : 'bg-cyan-500/15 text-cyan-300'
+                          : run.run_type === 'outlook_radar'
+                            ? 'bg-sky-500/15 text-sky-300'
+                            : 'bg-cyan-500/15 text-cyan-300'
                       }`}
                     >
-                      {run.run_type === 'job_sweep' ? 'Vagas' : 'Gmail'}
+                      {run.run_type === 'job_sweep'
+                        ? 'Vagas'
+                        : run.run_type === 'outlook_radar'
+                          ? 'Outlook'
+                          : 'Gmail'}
                     </span>
                     <span className="text-slate-200">{run.summary || 'Execução concluída'}</span>
                   </div>

@@ -90,6 +90,8 @@ export default function App() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     const gmailStatus = params.get('gmail')
+    const outlookStatus = params.get('outlook')
+
     if (gmailStatus) {
       if (gmailStatus === 'connected') {
         showToast('Gmail conectado com sucesso!')
@@ -101,6 +103,19 @@ export default function App() {
         showToast('Conexão com Gmail cancelada.')
       } else {
         showToast(`Erro ao conectar Gmail (${gmailStatus}).`)
+      }
+      window.history.replaceState({}, document.title, window.location.pathname)
+    } else if (outlookStatus) {
+      if (outlookStatus === 'connected') {
+        showToast('Outlook / Hotmail conectado com sucesso!')
+        setActiveTab('integrations')
+      } else if (outlookStatus === 'missing_scope') {
+        showToast('Atenção: permita o acesso de leitura de e-mails (Mail.Read) na tela da Microsoft para o Radar funcionar.')
+        setActiveTab('integrations')
+      } else if (outlookStatus === 'cancelled') {
+        showToast('Conexão com Outlook / Hotmail cancelada.')
+      } else {
+        showToast(`Erro ao conectar Outlook / Hotmail (${outlookStatus}).`)
       }
       window.history.replaceState({}, document.title, window.location.pathname)
     }

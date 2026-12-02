@@ -130,10 +130,14 @@ export interface UserIntegration {
   gmail_connected: boolean
   gmail_email: string | null
   gmail_last_sync_at: string | null
+  outlook_connected: boolean
+  outlook_email: string | null
+  outlook_last_sync_at: string | null
   has_custom_ai_key: boolean
   ai_provider: string
   auto_sweep_enabled: boolean
   auto_gmail_enabled: boolean
+  auto_outlook_enabled: boolean
   last_sweep_at: string | null
 }
 
@@ -144,7 +148,7 @@ export interface AiUsage {
 
 export interface SweepRun {
   id: string
-  run_type: 'job_sweep' | 'gmail_radar'
+  run_type: 'job_sweep' | 'gmail_radar' | 'outlook_radar'
   status: 'running' | 'completed' | 'error'
   items_found: number
   items_added: number

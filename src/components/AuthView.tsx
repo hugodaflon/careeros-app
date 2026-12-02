@@ -107,8 +107,8 @@ export function AuthView({ isRecoveryMode, onRecoveryComplete }: Props) {
           {isRecoveryMode
             ? 'Link validado! Escolha uma nova senha para acessar sua conta.'
             : mode === 'login'
-              ? 'Pipeline Kanban, varredura de vagas, radar de Gmail e networking com IA.'
-              : 'Crie sua conta gratuita e configure seu perfil em 4 passos rápidos.'}
+              ? 'Pipeline Kanban, varredura de vagas, radar de e-mails (Gmail e Outlook) e networking com IA.'
+              : 'Crie sua conta gratuita com qualquer e-mail e configure seu perfil em 4 passos rápidos.'}
         </p>
 
         {!isRecoveryMode && (
