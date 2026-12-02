@@ -332,7 +332,7 @@ export function IntegrationsView({
             <div>
               <h2 className="text-sm font-bold text-white">Varredura de Vagas na Nuvem</h2>
               <p className="text-xs text-slate-400">
-                Busca vagas reais (Gupy + Remotive) filtradas pelas suas trilhas, senioridade e trava anti-Banco de Talentos.
+                Busca vagas reais (Gupy + Remotive) filtradas pelas suas trilhas, senioridade, palavras-chave negativas e trava anti-Banco de Talentos.
               </p>
             </div>
           </div>

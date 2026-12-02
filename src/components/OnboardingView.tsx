@@ -7,7 +7,7 @@ import {
   formatBRL,
   type UserProfile,
 } from '../types'
-import { ArrowLeft, Check, Copy, Download, LogOut, Plus, X } from 'lucide-react'
+import { ArrowLeft, Ban, Check, Copy, Download, LogOut, Plus, X } from 'lucide-react'
 
 interface Props {
   userId: string
@@ -62,7 +62,43 @@ export function OnboardingView({
   const [tolerancia, setTolerancia] = useState(String(profile?.tolerancia_percentual ?? 20))
   const [gdMin, setGdMin] = useState(String(profile?.glassdoor_nota_minima ?? 3.5))
   const [bloquearBanco, setBloquearBanco] = useState(profile?.bloquear_banco_talentos !== false)
+  const [negKeywordInput, setNegKeywordInput] = useState('')
+  const [palavrasNegativas, setPalavrasNegativas] = useState<string[]>(
+    Array.isArray(profile?.palavras_chave_negativas) ? profile.palavras_chave_negativas : [],
+  )
   const [travasExtras, setTravasExtras] = useState(profile?.travas_extras || '')
+
+  function normalizeTermKey(term: string) {
+    return term
+      .trim()
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\s+/g, ' ')
+  }
+
+  function mergeNegativeTerms(existing: string[], raw: string): string[] {
+    const incoming = raw
+      .split(/[,;\n]+/)
+      .map((s) => s.trim().replace(/\s+/g, ' '))
+      .filter(Boolean)
+    if (incoming.length === 0) return existing
+    const seen = new Set(existing.map(normalizeTermKey))
+    const next = [...existing]
+    for (const term of incoming) {
+      const key = normalizeTermKey(term)
+      if (!key || seen.has(key)) continue
+      seen.add(key)
+      next.push(term)
+    }
+    return next
+  }
+
+  function addNegativeKeywords() {
+    if (!negKeywordInput.trim()) return
+    setPalavrasNegativas((prev) => mergeNegativeTerms(prev, negKeywordInput))
+    setNegKeywordInput('')
+  }
 
   function addEixo() {
     const val = eixoInput.trim()
@@ -101,6 +137,14 @@ export function OnboardingView({
     if (!validateStep(1)) { setStep(1); return }
     if (!validateStep(3)) { setStep(3); return }
 
+    const finalPalavrasNegativas = negKeywordInput.trim()
+      ? mergeNegativeTerms(palavrasNegativas, negKeywordInput)
+      : palavrasNegativas
+    if (negKeywordInput.trim()) {
+      setPalavrasNegativas(finalPalavrasNegativas)
+      setNegKeywordInput('')
+    }
+
     setSaving(true)
     setError(null)
     try {
@@ -130,6 +174,7 @@ export function OnboardingView({
         tolerancia_percentual: Number(tolerancia || 20),
         glassdoor_nota_minima: Number(gdMin || 3.5),
         bloquear_banco_talentos: bloquearBanco,
+        palavras_chave_negativas: finalPalavrasNegativas,
         travas_extras: travasExtras.trim() || null,
         onboarding_completo: true,
         updated_at: new Date().toISOString(),
@@ -616,6 +661,68 @@ export function OnboardingView({
                   />
                   ZERO Banco de Talentos / captação contínua
                 </label>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-xs font-semibold text-slate-400">
+                    Palavras-chave negativas (termos a evitar)
+                  </label>
+                  {palavrasNegativas.length > 0 && (
+                    <span className="text-[11px] font-semibold text-rose-300">
+                      {palavrasNegativas.length}{' '}
+                      {palavrasNegativas.length === 1 ? 'termo bloqueado' : 'termos bloqueados'}
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-500 mb-2">
+                  Vagas cujo título, empresa ou descrição contenham estes termos serão evitadas automaticamente nas buscas. Separe vários termos por vírgula ou aperte Enter.
+                </p>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={negKeywordInput}
+                    onChange={(e) => setNegKeywordInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        addNegativeKeywords()
+                      }
+                    }}
+                    placeholder="Ex.: vendas, SDR, suporte técnico, presencial, estágio..."
+                    className="flex-1 bg-[#0b0f17] border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:border-rose-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={addNegativeKeywords}
+                    className="inline-flex items-center gap-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Adicionar
+                  </button>
+                </div>
+                {palavrasNegativas.length > 0 && (
+                  <div className="flex flex-wrap gap-2 mt-3">
+                    {palavrasNegativas.map((term) => (
+                      <span
+                        key={term}
+                        className="inline-flex items-center gap-1.5 bg-rose-500/15 border border-rose-500/40 text-rose-200 px-3 py-1 rounded-full text-xs font-medium"
+                      >
+                        <Ban className="w-3 h-3 text-rose-400 shrink-0" />
+                        {term}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPalavrasNegativas(palavrasNegativas.filter((i) => i !== term))
+                          }
+                          className="hover:text-white cursor-pointer"
+                          aria-label={`Remover termo ${term}`}
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div>

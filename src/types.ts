@@ -72,6 +72,7 @@ export interface UserProfile {
   tolerancia_percentual: number
   glassdoor_nota_minima: number
   bloquear_banco_talentos: boolean
+  palavras_chave_negativas?: string[]
   travas_extras: string | null
   onboarding_completo: boolean
 }
@@ -374,6 +375,9 @@ export function buildCurriculoMarkdown(profile: UserProfile | null, email?: stri
     `- **Piso CLT:** ${formatBRL(profile?.piso_clt) || 'N/I'}${minClt ? ` (mín. tolerado -${tol}%: ${formatBRL(minClt)})` : ''}`,
     `- **Nota mínima Glassdoor:** >= ${profile?.glassdoor_nota_minima ?? 3.5} estrelas`,
     `- **Bloquear Banco de Talentos:** ${profile?.bloquear_banco_talentos !== false ? 'Sim' : 'Não'}`,
+    profile?.palavras_chave_negativas?.length
+      ? `- **Palavras-chave negativas (evitar):** ${profile.palavras_chave_negativas.join(', ')}`
+      : '',
     profile?.travas_extras ? `- **Travas adicionais:** ${profile.travas_extras}` : '',
   ]
     .filter(Boolean)
