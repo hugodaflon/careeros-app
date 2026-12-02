@@ -74,6 +74,7 @@ export interface UserProfile {
   tolerancia_percentual: number
   glassdoor_nota_minima: number | null
   bloquear_banco_talentos: boolean
+  janela_varredura_dias?: number
   palavras_chave_negativas?: string[]
   empresas_bloqueadas?: string[]
   travas_extras: string | null
@@ -226,6 +227,26 @@ export interface AiUsage {
   byok_actions_count: number
 }
 
+export interface SweepSourceStatus {
+  source: string
+  ok: boolean
+  http_status?: number
+  raw_count: number
+  error?: string
+}
+
+export interface SweepFunnelStats {
+  raw_fetched_unique: number
+  discarded_out_of_window: number
+  discarded_already_in_pipeline: number
+  discarded_talent_pool: number
+  discarded_seniority: number
+  discarded_blocked_company: number
+  discarded_negative_keyword: number
+  discarded_low_relevance: number
+  approved: number
+}
+
 export interface SweepRun {
   id: string
   run_type: 'job_sweep' | 'gmail_radar' | 'outlook_radar'
@@ -233,6 +254,14 @@ export interface SweepRun {
   items_found: number
   items_added: number
   summary: string | null
+  details?: {
+    keywords?: string[]
+    window_days?: number
+    sources?: SweepSourceStatus[]
+    sources_ok?: number
+    sources_failed?: number
+    funnel?: SweepFunnelStats
+  } | null
   created_at: string
 }
 
@@ -460,6 +489,7 @@ export function buildCurriculoMarkdown(profile: UserProfile | null, email?: stri
     `- **Piso PJ:** ${formatBRL(profile?.piso_pj) || 'N/I'}${minPj ? ` (mín. tolerado -${tol}%: ${formatBRL(minPj)})` : ''}`,
     `- **Piso CLT:** ${formatBRL(profile?.piso_clt) || 'N/I'}${minClt ? ` (mín. tolerado -${tol}%: ${formatBRL(minClt)})` : ''}`,
     `- **Nota mínima Glassdoor:** ${profile?.glassdoor_nota_minima != null ? `>= ${profile.glassdoor_nota_minima} estrelas` : 'Sem filtro ativo'}`,
+    `- **Janela de publicação (varredura):** últimos ${profile?.janela_varredura_dias ?? 14} dias`,
     `- **Bloquear Banco de Talentos:** ${profile?.bloquear_banco_talentos !== false ? 'Sim' : 'Não'}`,
     profile?.palavras_chave_negativas?.length
       ? `- **Palavras-chave negativas (cargo/vaga):** ${profile.palavras_chave_negativas.join(', ')}`

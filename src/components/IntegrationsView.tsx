@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { callEdgeFunction } from '../lib/supabase'
-import type { AiUsage, SweepRun, UserIntegration } from '../types'
+import type { AiUsage, SweepRun, UserIntegration, UserProfile } from '../types'
 import {
+  AlertTriangle,
   CheckCircle2,
+  Clock,
   ExternalLink,
   KeyRound,
   Mail,
@@ -11,9 +13,11 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
+  XCircle,
 } from 'lucide-react'
 
 interface Props {
+  profile: UserProfile | null
   integration: UserIntegration | null
   aiUsage: AiUsage
   sweepRuns: SweepRun[]
@@ -24,6 +28,7 @@ interface Props {
 const FREE_DAILY_LIMIT = 15
 
 export function IntegrationsView({
+  profile,
   integration,
   aiUsage,
   sweepRuns,
@@ -33,6 +38,7 @@ export function IntegrationsView({
   const [apiKeyInput, setApiKeyInput] = useState('')
   const [busyAction, setBusyAction] = useState<string | null>(null)
   const [statusError, setStatusError] = useState<string | null>(null)
+  const [windowDays, setWindowDays] = useState<number>(profile?.janela_varredura_dias ?? 14)
 
   const hasCustomKey = Boolean(integration?.has_custom_ai_key)
   const gmailConnected = Boolean(integration?.gmail_connected)
@@ -165,7 +171,9 @@ export function IntegrationsView({
     setBusyAction('job_sweep')
     setStatusError(null)
     try {
-      const res = await callEdgeFunction<{ summary?: string }>('job-sweep', {})
+      const res = await callEdgeFunction<{ summary?: string }>('job-sweep', {
+        window_days: windowDays,
+      })
       await onRefreshAll()
       onToast(res.summary || 'Varredura concluída!')
     } catch (err) {
@@ -191,7 +199,6 @@ export function IntegrationsView({
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        {/* AI BYOK + FREEMIUM CARD */}
         <section className="bg-[#121826] border border-slate-800 rounded-2xl p-5 flex flex-col justify-between gap-4">
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -289,7 +296,6 @@ export function IntegrationsView({
           )}
         </section>
 
-        {/* EMAIL RADAR CARD (GMAIL + OUTLOOK/HOTMAIL) */}
         <section className="bg-[#121826] border border-slate-800 rounded-2xl p-5 flex flex-col justify-between gap-4">
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -317,7 +323,6 @@ export function IntegrationsView({
               Acesso somente leitura para monitorar retornos de Gupy, Inhire, Greenhouse, Workday, Ashby, LinkedIn e recrutadores. Conecte Gmail, Outlook/Hotmail ou ambos.
             </p>
 
-            {/* GMAIL PROVIDER */}
             <div className="bg-[#0b0f17] border border-slate-800 rounded-xl p-3.5 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div>
@@ -379,7 +384,6 @@ export function IntegrationsView({
               )}
             </div>
 
-            {/* OUTLOOK / HOTMAIL PROVIDER */}
             <div className="bg-[#0b0f17] border border-slate-800 rounded-xl p-3.5 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div>
@@ -444,29 +448,51 @@ export function IntegrationsView({
         </section>
       </div>
 
-      {/* CLOUD JOB SWEEP + HISTORY */}
       <section className="bg-[#121826] border border-slate-800 rounded-2xl p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-300">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-2.5 max-w-2xl">
+            <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-300 shrink-0 mt-0.5">
               <Radar className="w-4 h-4" />
             </div>
-            <div>
+            <div className="space-y-1">
               <h2 className="text-sm font-bold text-white">Varredura de Vagas na Nuvem</h2>
               <p className="text-xs text-slate-400">
-                Busca vagas reais (Gupy + Remotive) filtradas pelas suas trilhas, senioridade, palavras-chave negativas e trava anti-Banco de Talentos.
+                Consulta múltiplas fontes reais em paralelo:{' '}
+                <strong className="text-slate-200">
+                  Himalayas, Greenhouse BR (QuintoAndar, Stone, Inter, Wellhub, VTEX, EBANX, Brex, Wildlife, RD Station), Jobicy, Remotive, RemoteOK e GitHub Vagas BR
+                </strong>.
+              </p>
+              <p className="text-[11px] text-slate-500">
+                Usa conectores diretos de portais (não consome sua chave Gemini nem cota de IA) e separa falhas/coleta das fontes dos descartes pelos seus filtros.
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            disabled={busyAction !== null}
-            onClick={handleRunJobSweep}
-            className="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer"
-          >
-            <Radar className={`w-3.5 h-3.5 ${busyAction === 'job_sweep' ? 'animate-spin' : ''}`} />
-            {busyAction === 'job_sweep' ? 'Varrendo portais...' : 'Rodar Varredura Agora'}
-          </button>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-1.5 bg-[#0b0f17] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-300">
+              <Clock className="w-3.5 h-3.5 text-slate-400" />
+              <select
+                value={windowDays}
+                onChange={(e) => setWindowDays(Number(e.target.value))}
+                aria-label="Janela de tempo da varredura"
+                className="bg-transparent text-xs font-semibold text-white focus:outline-none cursor-pointer"
+              >
+                <option value={2} className="bg-[#121826]">Últimas 48h</option>
+                <option value={7} className="bg-[#121826]">Últimos 7d</option>
+                <option value={14} className="bg-[#121826]">Últimos 14d</option>
+                <option value={30} className="bg-[#121826]">Últimos 30d</option>
+              </select>
+            </label>
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={handleRunJobSweep}
+              className="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer"
+            >
+              <Radar className={`w-3.5 h-3.5 ${busyAction === 'job_sweep' ? 'animate-spin' : ''}`} />
+              {busyAction === 'job_sweep' ? 'Varrendo fontes...' : 'Rodar Varredura Agora'}
+            </button>
+          </div>
         </div>
 
         <div className="border-t border-slate-800 pt-3">
@@ -476,35 +502,118 @@ export function IntegrationsView({
           {sweepRuns.length === 0 ? (
             <p className="text-xs text-slate-500">Nenhuma execução na nuvem registrada ainda.</p>
           ) : (
-            <div className="space-y-2">
-              {sweepRuns.slice(0, 8).map((run) => (
-                <div
-                  key={run.id}
-                  className="flex flex-wrap items-center justify-between gap-2 bg-[#0b0f17] border border-slate-800 rounded-lg px-3 py-2 text-xs"
-                >
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`px-2 py-0.5 rounded font-semibold text-[11px] ${
-                        run.run_type === 'job_sweep'
-                          ? 'bg-indigo-500/15 text-indigo-300'
-                          : run.run_type === 'outlook_radar'
-                            ? 'bg-sky-500/15 text-sky-300'
-                            : 'bg-cyan-500/15 text-cyan-300'
-                      }`}
-                    >
-                      {run.run_type === 'job_sweep'
-                        ? 'Vagas'
-                        : run.run_type === 'outlook_radar'
-                          ? 'Outlook'
-                          : 'Gmail'}
-                    </span>
-                    <span className="text-slate-200">{run.summary || 'Execução concluída'}</span>
+            <div className="space-y-2.5">
+              {sweepRuns.slice(0, 8).map((run) => {
+                const sources = Array.isArray(run.details?.sources) ? run.details.sources : []
+                const funnel = run.details?.funnel
+                const totalFilterDiscards = funnel
+                  ? funnel.discarded_talent_pool +
+                    funnel.discarded_seniority +
+                    funnel.discarded_blocked_company +
+                    funnel.discarded_negative_keyword +
+                    funnel.discarded_low_relevance
+                  : null
+
+                return (
+                  <div
+                    key={run.id}
+                    className={`bg-[#0b0f17] rounded-lg px-3 py-2.5 text-xs space-y-2 border ${
+                      run.status === 'error' ? 'border-rose-500/40' : 'border-slate-800'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`px-2 py-0.5 rounded font-semibold text-[11px] ${
+                            run.status === 'error'
+                              ? 'bg-rose-500/15 text-rose-300'
+                              : run.run_type === 'job_sweep'
+                                ? 'bg-indigo-500/15 text-indigo-300'
+                                : run.run_type === 'outlook_radar'
+                                  ? 'bg-sky-500/15 text-sky-300'
+                                  : 'bg-cyan-500/15 text-cyan-300'
+                          }`}
+                        >
+                          {run.status === 'error'
+                            ? 'Falha nas fontes'
+                            : run.run_type === 'job_sweep'
+                              ? 'Vagas'
+                              : run.run_type === 'outlook_radar'
+                                ? 'Outlook'
+                                : 'Gmail'}
+                        </span>
+                        {run.details?.window_days && (
+                          <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px] font-semibold">
+                            Janela {run.details.window_days}d
+                          </span>
+                        )}
+                        <span className="text-slate-200">{run.summary || 'Execução concluída'}</span>
+                      </div>
+                      <span className="text-slate-500 text-[11px]">
+                        {new Date(run.created_at).toLocaleString('pt-BR')}
+                      </span>
+                    </div>
+
+                    {sources.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-800/70">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 mr-1">
+                          Fontes:
+                        </span>
+                        {sources.map((src, sIdx) => (
+                          <span
+                            key={sIdx}
+                            title={src.error || `HTTP ${src.http_status || 200}`}
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border ${
+                              src.ok
+                                ? src.raw_count > 0
+                                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
+                                  : 'bg-slate-800/70 border-slate-700 text-slate-400'
+                                : 'bg-rose-500/10 border-rose-500/35 text-rose-200'
+                            }`}
+                          >
+                            {src.ok ? (
+                              <CheckCircle2 className="w-2.5 h-2.5 text-emerald-400" />
+                            ) : (
+                              <XCircle className="w-2.5 h-2.5 text-rose-400" />
+                            )}
+                            {src.source}: {src.ok ? src.raw_count : src.error || 'erro'}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {funnel && (
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
+                        <span>
+                          Coletadas (únicas): <strong className="text-slate-200">{funnel.raw_fetched_unique}</strong>
+                        </span>
+                        {funnel.discarded_out_of_window > 0 && (
+                          <span>
+                            Fora da janela: <strong className="text-amber-300">{funnel.discarded_out_of_window}</strong>
+                          </span>
+                        )}
+                        {funnel.discarded_already_in_pipeline > 0 && (
+                          <span>
+                            Já no pipeline: <strong className="text-slate-300">{funnel.discarded_already_in_pipeline}</strong>
+                          </span>
+                        )}
+                        {totalFilterDiscards !== null && totalFilterDiscards > 0 && (
+                          <span
+                            title={`Banco de talentos: ${funnel.discarded_talent_pool} | Senioridade: ${funnel.discarded_seniority} | Empresas bloqueadas: ${funnel.discarded_blocked_company} | Termos negativos: ${funnel.discarded_negative_keyword} | Baixa aderência: ${funnel.discarded_low_relevance}`}
+                            className="inline-flex items-center gap-1"
+                          >
+                            <AlertTriangle className="w-3 h-3 text-amber-400" />
+                            Filtros descartaram: <strong className="text-amber-200">{totalFilterDiscards}</strong>
+                          </span>
+                        )}
+                        <span>
+                          Aprovadas: <strong className="text-emerald-300">{funnel.approved}</strong>
+                        </span>
+                      </div>
+                    )}
                   </div>
-                  <span className="text-slate-500 text-[11px]">
-                    {new Date(run.created_at).toLocaleString('pt-BR')}
-                  </span>
-                </div>
-              ))}
+                )
+              })}
             </div>
           )}
         </div>

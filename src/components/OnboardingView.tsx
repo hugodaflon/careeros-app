@@ -124,6 +124,7 @@ export function OnboardingView({
     profile?.glassdoor_nota_minima != null ? String(profile.glassdoor_nota_minima) : '3.5',
   )
   const [bloquearBanco, setBloquearBanco] = useState(profile?.bloquear_banco_talentos !== false)
+  const [janelaDias, setJanelaDias] = useState(String(profile?.janela_varredura_dias ?? 14))
 
   const [negKeywordInput, setNegKeywordInput] = useState('')
   const [palavrasNegativas, setPalavrasNegativas] = useState<string[]>(
@@ -318,6 +319,7 @@ export function OnboardingView({
         tolerancia_percentual: Number(tolerancia || 20),
         glassdoor_nota_minima: useGlassdoorFilter ? Number(gdMin || 3.5) : null,
         bloquear_banco_talentos: bloquearBanco,
+        janela_varredura_dias: Number(janelaDias || 14),
         palavras_chave_negativas: finalPalavrasNegativas,
         empresas_bloqueadas: finalEmpresasBloqueadas,
         travas_extras: travasExtras.trim() || null,
@@ -1012,15 +1014,33 @@ export function OnboardingView({
                   )}
                 </div>
 
-                <label className="flex items-center gap-2.5 bg-[#0b0f17] border border-slate-700 rounded-lg px-3 py-3 cursor-pointer text-xs text-slate-200">
-                  <input
-                    type="checkbox"
-                    checked={bloquearBanco}
-                    onChange={(e) => setBloquearBanco(e.target.checked)}
-                    className="accent-indigo-500 w-4 h-4"
-                  />
-                  ZERO Banco de Talentos / captação contínua
-                </label>
+                <div className="space-y-3">
+                  <label className="flex items-center gap-2.5 bg-[#0b0f17] border border-slate-700 rounded-lg px-3 py-3 cursor-pointer text-xs text-slate-200">
+                    <input
+                      type="checkbox"
+                      checked={bloquearBanco}
+                      onChange={(e) => setBloquearBanco(e.target.checked)}
+                      className="accent-indigo-500 w-4 h-4"
+                    />
+                    ZERO Banco de Talentos / captação contínua
+                  </label>
+
+                  <div className="bg-[#0b0f17] border border-slate-700 rounded-lg p-3 space-y-1.5">
+                    <label className="block text-xs font-semibold text-slate-300">
+                      Janela de publicação na varredura
+                    </label>
+                    <select
+                      value={janelaDias}
+                      onChange={(e) => setJanelaDias(e.target.value)}
+                      className="w-full bg-[#121826] border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:border-indigo-500 focus:outline-none"
+                    >
+                      <option value="2">Últimas 48 horas (máximo frescor)</option>
+                      <option value="7">Últimos 7 dias</option>
+                      <option value="14">Últimos 14 dias (recomendado)</option>
+                      <option value="30">Últimos 30 dias (maior volume)</option>
+                    </select>
+                  </div>
+                </div>
               </div>
 
               <div className="space-y-4">

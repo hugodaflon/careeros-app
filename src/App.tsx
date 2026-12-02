@@ -379,6 +379,7 @@ export default function App() {
           />
         ) : activeTab === 'integrations' ? (
           <IntegrationsView
+            profile={profile}
             integration={integration}
             aiUsage={aiUsage}
             sweepRuns={sweepRuns}
